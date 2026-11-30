@@ -13,6 +13,12 @@
 
 Synara is a multi-provider coding-agent workspace with web, server, CLI, and desktop surfaces. Prioritize correctness, reliability, and predictable performance during streaming, reconnects, cancellation, and recovery. Do not treat the project as a disposable early prototype or use this file as permission for unrelated rewrites.
 
+## Coding Principles
+
+- **No hardcoding.** Do not hardcode product copy, translations, search synonyms, environment-specific configuration, or copies of business metadata in consuming code. Reuse existing locale keys, domain definitions, registries, and configuration.
+- Feature and settings labels, routes, enums, and theme values must come from their owning source of truth. Search and navigation must use those definitions and resource titles, not maintain parallel multilingual alias tables.
+- Define new values once in the appropriate owning source, then reference them. Moving duplicated literals into local named constants, arrays, or maps does not satisfy this rule.
+
 ## Contracts and ownership
 
 - Keep cross-process schemas in `packages/contracts`; do not introduce runtime orchestration there. Shared runtime utilities belong in `packages/shared` with explicit subpath exports, not a barrel index.
