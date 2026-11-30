@@ -615,6 +615,27 @@ export function SingleChatSurface(props: {
       openPane(props.threadId, { kind: "file", filePath: targetPath });
       return true;
     },
+    openDirectory: (path) => {
+      // Keep an explicit separator so a directory ending in :123 is never
+      // parsed as a file reference with a line number. Use the directory probe
+      // in DockFilePane to show this folder as the browsing root.
+      const targetPath = resolveDockFileOpenTarget(
+        `${path.replace(/[\\/]+$/, "")}/`,
+        workspaceRoot,
+      );
+      if (!targetPath) return false;
+      void flushWorkspaceEditors(queryClient, workspaceRoot).then((saved) => {
+        if (!saved) return;
+        requestImmediateDockHydration("file");
+        openPane(props.threadId, {
+          kind: "file",
+          // The in-workspace resolver removes the separator while relativizing;
+          // restore it for DockFilePane's subsequent path resolution.
+          filePath: `${targetPath.replace(/[\\/]+$/, "")}/`,
+        });
+      });
+      return true;
+    },
     prefetchFile: prefetchOpenerFile,
   };
   // Editor surface: the center file pane is already the file viewer, so file

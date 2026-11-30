@@ -16,7 +16,6 @@
 import { isWorkspaceRelativePathSafe, joinWorkspaceRelativePath } from "@synara/shared/path";
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 
-import { basenameOfPath } from "~/file-icons";
 import { useCopyFileContentsToClipboard, useCopyPathToClipboard } from "~/hooks/useCopyToClipboard";
 import type { ChatFileReference } from "~/lib/chatReferences";
 import {
@@ -25,17 +24,22 @@ import {
   CopyIcon,
   EllipsisIcon,
   EyeOpenIcon,
+  FolderIcon,
   PencilIcon,
   RefreshCwIcon,
 } from "~/lib/icons";
 import { cn } from "~/lib/utils";
+import { useWorkspaceFileOpener } from "~/lib/workspaceFileOpener";
+import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuTrigger } from "../ui/menu";
 import { CHAT_SURFACE_HEADER_DIVIDER_CLASS_NAME, ChatHeaderIconButton } from "./chatHeaderControls";
 import { ComposerPickerMenuPopup } from "./ComposerPickerMenuPopup";
 import { OpenInPicker } from "./OpenInPicker";
 import {
   calculateBreadcrumbLayout,
+  workspaceFilePreviewBreadcrumbSegments,
   type CollapsedBreadcrumbLayout,
+  type WorkspaceFileBreadcrumbSegment,
 } from "./workspaceFilePreviewBreadcrumb";
 
 interface WorkspaceFilePreviewHeaderProps {
@@ -88,10 +92,10 @@ const MARKDOWN_VIEW_SEGMENTS = [
   },
 ] as const;
 
-interface BreadcrumbSegment {
-  name: string;
-  key: string;
-}
+// No horizontal padding or border: visible controls and the non-interactive
+// measurement mirror must have the same width for directory collapsing.
+const BREADCRUMB_CONTROL_CLASS_NAME =
+  "h-7 rounded-sm border-0 px-0 text-ui font-normal text-muted-foreground/80 focus-visible:ring-inset sm:h-7";
 
 // Reserved room for the unsaved-changes dot after the filename (size-1.5 dot
 // + ml-1.5 gap), plus a small epsilon absorbing fractional-width rounding.
@@ -107,12 +111,13 @@ const MEASURE_EPSILON_PX = 1;
  * filename; the filename itself only truncates once no directory fits.
  */
 function CollapsingPathBreadcrumb(props: {
-  prefixSegments: BreadcrumbSegment[];
+  prefixSegments: WorkspaceFileBreadcrumbSegment[];
   fileSegment: string;
   filePath: string;
   dirty: boolean;
+  onOpenDirectory?: ((path: string) => boolean) | undefined;
 }) {
-  const { prefixSegments, fileSegment, filePath, dirty } = props;
+  const { prefixSegments, fileSegment, filePath, dirty, onOpenDirectory } = props;
   const navRef = useRef<HTMLElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLSpanElement>(null);
@@ -167,10 +172,13 @@ function CollapsingPathBreadcrumb(props: {
     collapsedLayout === null
       ? prefixSegments
       : prefixSegments.slice(prefixSegments.length - collapsedLayout.visibleTail);
+  const hiddenPrefix = prefixSegments.slice(0, prefixSegments.length - visiblePrefix.length);
+  const canOpenHiddenDirectory =
+    onOpenDirectory !== undefined && hiddenPrefix.some((segment) => segment.directoryPath !== null);
+  // Keep the directory menu reachable even when a long filename consumes the
+  // whole row; the filename can shrink further to make room for the control.
   const showEllipsisCrumb =
-    collapsedLayout !== null &&
-    collapsedLayout.showEllipsis &&
-    visiblePrefix.length < prefixSegments.length;
+    hiddenPrefix.length > 0 && (collapsedLayout?.showEllipsis || canOpenHiddenDirectory);
 
   const crumbChevron = (
     <ChevronRightIcon
@@ -206,21 +214,72 @@ function CollapsingPathBreadcrumb(props: {
       </div>
 
       {showEllipsisCrumb ? (
-        <span className="flex shrink-0 items-center" title={filePath}>
-          <span className="text-muted-foreground/80">…</span>
+        <span className="flex shrink-0 items-center">
+          {canOpenHiddenDirectory ? (
+            <Menu>
+              <MenuTrigger
+                render={
+                  <Button
+                    variant="chrome"
+                    size="sm"
+                    className={BREADCRUMB_CONTROL_CLASS_NAME}
+                    aria-label="Browse parent directories"
+                    title="Browse parent directories"
+                  />
+                }
+              >
+                …
+              </MenuTrigger>
+              <ComposerPickerMenuPopup align="start" side="bottom">
+                {hiddenPrefix.map((segment) => (
+                  <MenuItem
+                    key={segment.key}
+                    disabled={segment.directoryPath === null}
+                    title={segment.directoryPath ?? segment.name}
+                    onClick={() => {
+                      if (segment.directoryPath) onOpenDirectory?.(segment.directoryPath);
+                    }}
+                  >
+                    <FolderIcon aria-hidden="true" className="size-3.5 shrink-0" />
+                    <span className="truncate">{segment.name}</span>
+                  </MenuItem>
+                ))}
+              </ComposerPickerMenuPopup>
+            </Menu>
+          ) : (
+            <span className="text-muted-foreground/80" title={filePath}>
+              …
+            </span>
+          )}
           {crumbChevron}
         </span>
       ) : null}
       {visiblePrefix.map((segment) => (
         <Fragment key={segment.key}>
-          <span className="shrink-0 whitespace-nowrap text-muted-foreground/80">
-            {segment.name}
-          </span>
+          {onOpenDirectory && segment.directoryPath ? (
+            <Button
+              variant="chrome"
+              size="sm"
+              className={BREADCRUMB_CONTROL_CLASS_NAME}
+              title={segment.directoryPath}
+              aria-label={`Browse ${segment.directoryPath}`}
+              onClick={() => {
+                if (segment.directoryPath) onOpenDirectory(segment.directoryPath);
+              }}
+            >
+              {segment.name}
+            </Button>
+          ) : (
+            <span className="shrink-0 whitespace-nowrap text-muted-foreground/80">
+              {segment.name}
+            </span>
+          )}
           {crumbChevron}
         </Fragment>
       ))}
       <span
         ref={fileRef}
+        aria-current="page"
         className="min-w-0 shrink truncate font-medium text-foreground"
         title={filePath}
       >
@@ -242,29 +301,16 @@ export const WorkspaceFilePreviewHeader = function WorkspaceFilePreviewHeader(
   props: WorkspaceFilePreviewHeaderProps,
 ) {
   const { filePath, workspaceRoot } = props;
+  const fileOpener = useWorkspaceFileOpener();
 
   // Out-of-workspace previews (e.g. a session's scratch directory under the
   // OS temp dir) arrive as absolute paths; everything in-workspace is relative.
   const fileIsOutsideWorkspace = !isWorkspaceRelativePathSafe(filePath);
 
-  // Breadcrumb segments: project folder name, then each path part. Splitting
-  // here (vs. rendering the raw string) lets middle directories collapse
-  // behind a "…" crumb under width pressure while the filename stays pinned.
-  // Absolute paths drop the project prefix — they live outside the workspace.
-  const projectName =
-    fileIsOutsideWorkspace || !workspaceRoot ? null : basenameOfPath(workspaceRoot);
-  const relativeSegments = filePath
-    .replace(/\\/g, "/")
-    .split("/")
-    .filter((segment) => segment.length > 0);
-  const segments = projectName ? [projectName, ...relativeSegments] : relativeSegments;
-  // Key each crumb by its cumulative path so repeated folder names (e.g. two
-  // `src` dirs at different depths) still get stable, unique React keys.
-  const prefixSegments = segments.slice(0, -1).map((name, index) => ({
-    name,
-    key: segments.slice(0, index + 1).join("/"),
-  }));
-  const fileSegment = segments.at(-1) ?? filePath;
+  const { prefixSegments, fileSegment } = workspaceFilePreviewBreadcrumbSegments(
+    filePath,
+    workspaceRoot,
+  );
 
   const { onReferenceInChat, onAskWhyInChat, contentsForCopy } = props;
   const referenceWholeFile = () => {
@@ -294,6 +340,7 @@ export const WorkspaceFilePreviewHeader = function WorkspaceFilePreviewHeader(
         fileSegment={fileSegment}
         filePath={filePath}
         dirty={props.dirty ?? false}
+        onOpenDirectory={fileOpener?.openDirectory}
       />
 
       {props.truncated ? (

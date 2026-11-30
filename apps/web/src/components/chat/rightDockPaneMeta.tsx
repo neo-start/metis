@@ -138,7 +138,7 @@ export function buildRightDockPaneLabelOverrides(
 
   for (const pane of panes) {
     if (pane.kind === "file" && pane.filePath) {
-      overrides[pane.id] = basenameOfPath(pane.filePath);
+      overrides[pane.id] = basenameOfPath(pane.filePath.replace(/[\\/]+$/, "")) || pane.filePath;
     } else if (pane.kind === "pullRequest" && pane.pullRequestNumber !== null) {
       overrides[pane.id] = pullRequestPaneTabLabel(pane.pullRequestNumber);
     } else if (pane.kind === "sidechat" && pane.threadId) {
@@ -162,7 +162,7 @@ export function resolveRightDockPaneIcon(pane: RightDockPane): ReactNode {
     return (
       <FileEntryIcon
         pathValue={pane.filePath}
-        kind="file"
+        kind={/[\\/]$/.test(pane.filePath) ? "directory" : "file"}
         colorMode="inherit"
         className={CHAT_SURFACE_CHIP_ICON_CLASS_NAME}
       />
