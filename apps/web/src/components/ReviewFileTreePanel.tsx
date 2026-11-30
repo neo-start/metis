@@ -7,6 +7,7 @@
 // Layer: Diff panel UI
 
 import type { FileDiffMetadata } from "@pierre/diffs/react";
+import { pluralize } from "@synara/shared/text";
 import {
   forwardRef,
   memo,
@@ -18,10 +19,13 @@ import {
 } from "react";
 
 import { buildFileDiffTree, type FileDiffTreeNode } from "~/lib/fileDiffTree";
+import { resolveFileDiffPrevPath, summarizeFileDiffStats } from "~/lib/diffRendering";
 import { XIcon } from "~/lib/icons";
 import { cn } from "~/lib/utils";
 
 import { filterRenderableFilesForSearch } from "./DiffPanel.logic";
+import { DiffStat } from "./chat/DiffStatLabel";
+import { FileDiffChangeStatus, getFileDiffChangeStatus } from "./chat/FileDiffChangeStatus";
 import { FileEntryIcon } from "./chat/FileEntryIcon";
 import { fileRowClassName, fileRowIndentStyle } from "./chat/fileRowStyles";
 import { PanelStateMessage } from "./chat/PanelStateMessage";
@@ -41,9 +45,10 @@ const ReviewTreeRow = forwardRef<
     leading: ReactNode;
     label: string;
     labelClassName?: string;
+    trailing?: ReactNode;
   } & ComponentPropsWithoutRef<"button">
 >(function ReviewTreeRow(
-  { depth, selected, leading, label, labelClassName, className, ...rest },
+  { depth, selected, leading, label, labelClassName, trailing, title, className, ...rest },
   ref,
 ) {
   return (
@@ -53,10 +58,13 @@ const ReviewTreeRow = forwardRef<
       type="button"
       className={fileRowClassName(selected, cn("h-7 pr-2", className))}
       style={fileRowIndentStyle(depth)}
-      title={label}
+      title={title ?? label}
     >
       {leading}
-      <span className={cn("min-w-0 truncate", labelClassName)}>{label}</span>
+      <span className={cn("min-w-0 flex-1 truncate", labelClassName)}>{label}</span>
+      {trailing ? (
+        <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">{trailing}</span>
+      ) : null}
     </button>
   );
 });
@@ -75,6 +83,10 @@ const ReviewFileTreeNodes = memo(function ReviewFileTreeNodes(props: {
     <>
       {props.nodes.map((node) => {
         if (node.kind === "file") {
+          const stat = summarizeFileDiffStats([node.fileDiff]);
+          const status = getFileDiffChangeStatus(node.fileDiff.type);
+          const prevPath = resolveFileDiffPrevPath(node.fileDiff);
+          const pathLabel = prevPath ? `${prevPath} → ${node.path}` : node.path;
           return (
             // Namespace keys by kind: a diff that replaces a file with a
             // same-named directory (delete `foo`, add `foo/bar`) yields sibling
@@ -92,6 +104,18 @@ const ReviewFileTreeNodes = memo(function ReviewFileTreeNodes(props: {
                 />
               }
               label={node.name}
+              title={`${status.label}: ${pathLabel}`}
+              aria-label={`${status.label}: ${pathLabel}, ${stat.additions} additions, ${stat.deletions} deletions`}
+              trailing={
+                <>
+                  <DiffStat
+                    additions={stat.additions}
+                    deletions={stat.deletions}
+                    className="text-ui-xs"
+                  />
+                  <FileDiffChangeStatus type={node.fileDiff.type} />
+                </>
+              }
               onClick={() => props.onSelectFile(node.path)}
             />
           );
@@ -110,6 +134,7 @@ const ReviewFileTreeNodes = memo(function ReviewFileTreeNodes(props: {
                   selected={false}
                   leading={<DisclosureChevron open={open} className="opacity-75" />}
                   label={node.name}
+                  title={node.path}
                   labelClassName="font-medium text-foreground/80"
                 />
               }
@@ -133,6 +158,7 @@ const ReviewFileTreeNodes = memo(function ReviewFileTreeNodes(props: {
 });
 
 const REVIEW_TREE_SKELETON_ROW_WIDTHS = ["w-9/12", "w-6/12", "w-8/12", "w-5/12", "w-7/12"];
+const REVIEW_CHANGE_SUMMARY_TYPES = ["new", "change", "deleted", "rename-pure", null] as const;
 
 function ReviewFileTreeLoadingRows() {
   return (
@@ -174,6 +200,13 @@ export const ReviewFileTreePanel = function ReviewFileTreePanel(props: {
     [props.files, query],
   );
   const tree = useMemo(() => buildFileDiffTree(filteredFiles), [filteredFiles]);
+  const changeCounts = useMemo(() => {
+    const counts = { A: 0, M: 0, D: 0, R: 0, "?": 0 };
+    for (const file of filteredFiles) {
+      counts[getFileDiffChangeStatus(file.type).code] += 1;
+    }
+    return counts;
+  }, [filteredFiles]);
 
   const isSearching = query.trim().length > 0;
   const isPathCollapsed = (path: string) => !isSearching && collapsedPaths.has(path);
@@ -230,6 +263,27 @@ export const ReviewFileTreePanel = function ReviewFileTreePanel(props: {
           </IconButton>
         ) : null}
       </div>
+      {hasFiles ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border/65 px-2 py-1.5 text-ui-xs text-muted-foreground">
+          <span className="mr-auto tabular-nums">
+            {isSearching
+              ? `${filteredFiles.length} of ${props.files.length} files`
+              : `${props.files.length} ${pluralize(props.files.length, "file")}`}
+          </span>
+          <span
+            className="inline-flex flex-wrap items-center gap-2"
+            role="group"
+            aria-label={isSearching ? "Matching file changes" : "File changes"}
+          >
+            {REVIEW_CHANGE_SUMMARY_TYPES.map((type) => {
+              const count = changeCounts[getFileDiffChangeStatus(type).code];
+              return count > 0 ? (
+                <FileDiffChangeStatus key={type ?? "unknown"} type={type} count={count} />
+              ) : null;
+            })}
+          </span>
+        </div>
+      ) : null}
       <div
         className={cn(
           "min-h-0 flex-1 overflow-auto px-1 py-1",

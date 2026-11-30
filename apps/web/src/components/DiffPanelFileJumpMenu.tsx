@@ -13,11 +13,13 @@ import { filterRenderableFilesForSearch } from "./DiffPanel.logic";
 import { ComposerPickerMenuPopup } from "./chat/ComposerPickerMenuPopup";
 import { PickerPanelShell } from "./chat/PickerPanelShell";
 import { FileEntryIcon } from "./chat/FileEntryIcon";
+import { FileDiffChangeStatus, getFileDiffChangeStatus } from "./chat/FileDiffChangeStatus";
 import { DiffStat } from "./chat/DiffStatLabel";
 import { IconButton } from "./ui/icon-button";
 import { Menu, MenuItem, MenuTrigger } from "./ui/menu";
 import {
   resolveFileDiffPath,
+  resolveFileDiffPrevPath,
   splitRepoRelativePath,
   summarizeFileDiffStats,
 } from "../lib/diffRendering";
@@ -37,9 +39,14 @@ function DiffFileJumpRow(props: {
   const filePath = resolveFileDiffPath(props.fileDiff);
   const { dir, name } = splitRepoRelativePath(filePath);
   const stat = summarizeFileDiffStats([props.fileDiff]);
+  const status = getFileDiffChangeStatus(props.fileDiff.type);
+  const prevPath = resolveFileDiffPrevPath(props.fileDiff);
+  const pathLabel = prevPath ? `${prevPath} → ${filePath}` : filePath;
 
   return (
     <MenuItem
+      title={`${status.label}: ${pathLabel}`}
+      aria-label={`${status.label}: ${pathLabel}, ${stat.additions} additions, ${stat.deletions} deletions`}
       className={cn(
         "gap-2 px-2 py-1.5",
         props.isSelected && "bg-[var(--color-background-button-secondary)]",
@@ -58,9 +65,10 @@ function DiffFileJumpRow(props: {
       </span>
       <div className="min-w-0 flex flex-1 items-center gap-2 overflow-hidden">
         <div className="min-w-0 flex flex-1 items-baseline gap-1.5 overflow-hidden">
-          <span className="shrink-0 text-ui-sm font-medium text-foreground/85">{name}</span>
+          <span className="min-w-0 truncate text-ui-sm font-medium text-foreground/85">{name}</span>
           {dir ? <span className="truncate text-ui-sm text-muted-foreground/55">{dir}</span> : null}
         </div>
+        <FileDiffChangeStatus type={props.fileDiff.type} />
         <DiffStat
           additions={stat.additions}
           deletions={stat.deletions}

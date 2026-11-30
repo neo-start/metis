@@ -169,6 +169,19 @@ function resolveTurnNumber(
   );
 }
 
+function describeTurnFileChanges(summary: TurnDiffSummary): string {
+  if (summary.status !== "ready" && summary.status !== "error") {
+    return "Change record unavailable";
+  }
+  const description =
+    summary.files.length === 0
+      ? "No changed files recorded"
+      : `${summary.files.length} changed ${summary.files.length === 1 ? "file" : "files"}`;
+  // Checkpoint status follows the turn outcome: failed turns can still have a
+  // captured diff. An empty summary alone does not prove an empty patch.
+  return summary.status === "error" ? `Turn failed · ${description}` : description;
+}
+
 export const DiffPanelToolbar = function DiffPanelToolbar(props: DiffPanelToolbarProps) {
   const [visibleTurnCount, setVisibleTurnCount] = useState(INITIAL_VISIBLE_TURN_COUNT);
   const scopePickerLabel = resolveDiffPanelPickerLabel(
@@ -462,7 +475,8 @@ export const DiffPanelToolbar = function DiffPanelToolbar(props: DiffPanelToolba
               <button
                 type="button"
                 className={cn(DIFF_PANEL_PICKER_TRIGGER_CLASS_NAME, "max-w-[min(32%,9.5rem)]")}
-                aria-label="Choose turn diff"
+                aria-label="Choose changes by turn"
+                title="Review files changed in each turn"
               />
             }
           >
@@ -477,10 +491,10 @@ export const DiffPanelToolbar = function DiffPanelToolbar(props: DiffPanelToolba
             align="end"
             side="bottom"
             sideOffset={6}
-            className="w-60 min-w-60"
+            className="w-72 min-w-60"
           >
             <MenuGroup>
-              <MenuGroupLabel>Turns</MenuGroupLabel>
+              <MenuGroupLabel>Changes by turn</MenuGroupLabel>
               <MenuRadioGroup
                 value={props.selectedTurnId ?? "all-turns"}
                 onValueChange={(value) => {
@@ -498,11 +512,19 @@ export const DiffPanelToolbar = function DiffPanelToolbar(props: DiffPanelToolba
                 {visibleTurnSummaries.map((summary) => (
                   <MenuRadioItem key={summary.turnId} value={summary.turnId}>
                     <FaPlusMinus className="size-2.5 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0 flex-1 truncate">
-                      Turn {resolveTurnNumber(summary, props.inferredCheckpointTurnCountByTurnId)}
-                    </span>
-                    <span className="shrink-0 text-ui-xs text-muted-foreground tabular-nums">
-                      {formatShortTimestamp(summary.completedAt, props.timestampFormat)}
+                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="flex min-w-0 items-baseline justify-between gap-2">
+                        <span className="truncate">
+                          Turn{" "}
+                          {resolveTurnNumber(summary, props.inferredCheckpointTurnCountByTurnId)}
+                        </span>
+                        <span className="shrink-0 text-ui-xs text-muted-foreground tabular-nums">
+                          {formatShortTimestamp(summary.completedAt, props.timestampFormat)}
+                        </span>
+                      </span>
+                      <span className="text-ui-xs text-muted-foreground">
+                        {describeTurnFileChanges(summary)}
+                      </span>
                     </span>
                   </MenuRadioItem>
                 ))}

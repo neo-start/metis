@@ -10,16 +10,14 @@ import { type ReactNode } from "react";
 
 import {
   resolveFileDiffPath,
+  resolveFileDiffPrevPath,
   splitRepoRelativePath,
   summarizeFileDiffStats,
 } from "~/lib/diffRendering";
 import { cn } from "~/lib/utils";
 import { DiffStat } from "./DiffStatLabel";
+import { FileDiffChangeStatus } from "./FileDiffChangeStatus";
 import { FileEntryIcon } from "./FileEntryIcon";
-
-function stripPatchPathPrefix(path: string): string {
-  return path.startsWith("a/") || path.startsWith("b/") ? path.slice(2) : path;
-}
 
 export const FileDiffHeader = function FileDiffHeader(props: {
   fileDiff: FileDiffMetadata;
@@ -29,14 +27,8 @@ export const FileDiffHeader = function FileDiffHeader(props: {
 }) {
   const filePath = resolveFileDiffPath(props.fileDiff);
   const { dir, name } = splitRepoRelativePath(filePath);
-  const changeType = props.fileDiff.type;
-  const isRename = changeType === "rename-pure" || changeType === "rename-changed";
-  const prevLeaf =
-    isRename && props.fileDiff.prevName
-      ? splitRepoRelativePath(stripPatchPathPrefix(props.fileDiff.prevName)).name
-      : null;
-  const prevPath =
-    isRename && props.fileDiff.prevName ? stripPatchPathPrefix(props.fileDiff.prevName) : null;
+  const prevPath = resolveFileDiffPrevPath(props.fileDiff);
+  const prevLeaf = prevPath ? splitRepoRelativePath(prevPath).name : null;
   const stat = summarizeFileDiffStats([props.fileDiff]);
 
   return (
@@ -59,7 +51,7 @@ export const FileDiffHeader = function FileDiffHeader(props: {
       <div className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden">
         {prevLeaf ? (
           <>
-            <span className="shrink-0 truncate text-ui-sm text-muted-foreground/65 line-through">
+            <span className="min-w-0 truncate text-ui-sm text-muted-foreground/65 line-through">
               {prevLeaf}
             </span>
             <span className="shrink-0 text-ui-sm text-muted-foreground/45" aria-hidden>
@@ -67,11 +59,12 @@ export const FileDiffHeader = function FileDiffHeader(props: {
             </span>
           </>
         ) : null}
-        <span className="shrink-0 truncate text-ui-sm font-medium text-foreground/85">{name}</span>
+        <span className="min-w-0 truncate text-ui-sm font-medium text-foreground/85">{name}</span>
         {dir ? (
           <span className="min-w-0 truncate text-ui-sm text-muted-foreground/55">{dir}</span>
         ) : null}
       </div>
+      <FileDiffChangeStatus type={props.fileDiff.type} />
       <DiffStat
         additions={stat.additions}
         deletions={stat.deletions}

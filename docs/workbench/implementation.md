@@ -62,3 +62,11 @@ T3 的 `threadSort.ts` 时间处理和稳定排序，以及 `ThreadSearchMatch.t
 从对话点击绝对路径（包括旁边的 worktree）时，先完成已有 preview grant 和文件读取，再以文件父目录查询单文件 diff。Git 层将子目录路径转换为仓库相对路径，保留新文件和重命名信息。可见文件继续通过既有 watcher 刷新；关闭的 pane 不读取 diff。渲染后的 Markdown、二进制文件、符号链接、截断文件和可编辑缓冲区不显示行标记，避免把源码行号覆盖到不同的展示内容上。
 
 此改动复用 `WorkspaceFilePreview`、`extractEditorGutterChanges`、`FileDiffCard`、`DiffPanelChangeNavigationButtons`、Git 查询与现有颜色 token。`DiffPanelChangeMarkers` 的按钮绘制已抽为共享 `ChangeOverviewRuler`，供仓库 diff 与单文件预览复用；单文件组件负责源码行比例或 diff 布局测量。没有新增 provider 事件或改变授权。按仓库限制未运行前端测试、浏览器或截图验证。
+
+## 逐轮文件改动状态
+
+Review 右栏沿用既有轮次选择与 checkpoint diff。工具条的轮次菜单显示每轮时间和变更文件数量；执行失败的轮次保留文件数量并标识失败，记录不可用则单独说明，不把缺失记录显示为“没有改动”。选择某一轮后，文件树、文件跳转菜单和 diff 标题统一显示 `A`（新增）、`M`（修改）、`D`（删除）、`R`（重命名），并保留已有的增删行数与点击跳转。文件树顶部汇总当前文件列表的状态数量，搜索时明确显示匹配范围；完整路径及重命名前后路径可从提示文字查看。
+
+状态直接来自解析后的 diff 类型，不通过增删行数猜测文件状态；纯重命名和二进制文件即使没有文本行数，仍保留状态。逐轮结果表示线程绑定目录或 worktree 内、本轮开始与结束之间的净变化；Working tree 表示当前工作区差异，不能当作本轮修改。这里的“查看”是查看对应 diff，不记录 Agent 的只读文件访问，也不自动追踪线程目录之外的其他仓库。
+
+复用现有 `ReviewFileTreePanel`、`FileDiffHeader`、`DiffPanelFileJumpMenu`、`DiffStat`、文件图标和界面 token；共享文件状态展示只实现一份。已对照 T3 的 diff 文件树，未额外移植上游代码，未新增后端、协议或持久化字段。按仓库约定不运行前端测试、浏览器或截图验证。
