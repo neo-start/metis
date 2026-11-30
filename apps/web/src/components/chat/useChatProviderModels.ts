@@ -1,4 +1,5 @@
 import {
+  isCodexProviderKind,
   ThreadId,
   type ModelSelection,
   type ProviderKind,
@@ -148,14 +149,37 @@ export function useChatProviderModels({
     modelHintByProvider: composerModelHintByProvider,
     agentDiscoveryPolicy: "eager-core",
   });
-  const { modelOptions: composerModelOptions, selectedModel } = useEffectiveComposerModelState({
-    threadId,
+  const { modelOptions: resolvedComposerModelOptions, selectedModel } =
+    useEffectiveComposerModelState({
+      threadId,
+      selectedProvider,
+      threadModelSelection: activeThread?.modelSelection,
+      projectModelSelection: activeProject?.defaultModelSelection,
+      customModelsByProvider,
+      availableModelOptionsByProvider: modelOptionsByProvider,
+    });
+  const composerModelOptions = useMemo(() => {
+    if (hasThreadStarted || !isCodexProviderKind(selectedProvider)) {
+      return resolvedComposerModelOptions;
+    }
+    // New Codex chats start in Fast mode, while explicit draft/project/sticky
+    // choices (including false) and already-started conversations keep their settings.
+    const options = resolvedComposerModelOptions?.[selectedProvider];
+    const projectSelection = activeProject?.defaultModelSelection;
+    const projectFastMode =
+      projectSelection?.provider === selectedProvider
+        ? projectSelection.options?.fastMode
+        : undefined;
+    return {
+      ...resolvedComposerModelOptions,
+      [selectedProvider]: { ...options, fastMode: options?.fastMode ?? projectFastMode ?? true },
+    };
+  }, [
+    activeProject?.defaultModelSelection,
+    hasThreadStarted,
+    resolvedComposerModelOptions,
     selectedProvider,
-    threadModelSelection: activeThread?.modelSelection,
-    projectModelSelection: activeProject?.defaultModelSelection,
-    customModelsByProvider,
-    availableModelOptionsByProvider: modelOptionsByProvider,
-  });
+  ]);
   const draftModelSelectionForSelectedProvider =
     composerDraft.modelSelectionByProvider[selectedProvider] ?? null;
   const persistedClaudeSupportsAutoMode =

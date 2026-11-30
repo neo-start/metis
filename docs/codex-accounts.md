@@ -29,6 +29,12 @@ keeps its provider ID. Changing an entry's home applies when its runtime next st
 it can therefore affect existing chats on that entry too. Add an entry to retain the
 other account bindings instead of changing an occupied entry's home.
 
+New chats default to Fast mode for all five Codex entries when no speed preference
+has been set. The model picker's lightning toggle controls this setting; an explicit
+off choice is remembered for subsequent chats. Conversations that have already
+started retain their settings. This composer default does not depend on the
+account's `config.toml`.
+
 Only primary Codex currently supports the persistent native runtime, importing native
 Codex threads and consuming banked usage resets. Additional accounts use the backend
 runtime. Usage and model availability come from the account's provider responses.
