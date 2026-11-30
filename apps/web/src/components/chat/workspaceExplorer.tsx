@@ -3,9 +3,11 @@
 //          by both the full editor view and the right-dock explorer pane.
 // Layer: Chat workspace-browsing UI primitives
 // Exports: WorkspaceFilesSidebar, WorkspaceSearchSidebar, WorkspaceExplorerSidebar,
-//          ExplorerActivityBarButton, useExplorerEntryPrefetch, setFileReferenceDragData.
+//          ExplorerActivityBarButton, useExplorerEntryPrefetch, setFileReferenceDragData,
+//          WorkspaceExplorerReferenceRootContext.
 
 import type { ProjectEntry, ProjectFileSystemEntry } from "@synara/contracts";
+import { joinWorkspaceRelativePath } from "@synara/shared/path";
 import { useDebouncedValue } from "@tanstack/react-pacer";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -14,7 +16,9 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
+  createContext,
   forwardRef,
+  useContext,
 } from "react";
 
 import {
@@ -71,6 +75,16 @@ const EMPTY_WORKSPACE_SEARCH_FILE_MATCHES: ReadonlyArray<ProjectEntry> = [];
 const EXPLORER_SIDEBAR_CONTAINER_CLASS =
   "flex min-h-[11rem] w-full shrink-0 flex-col border-b border-border/65 bg-[var(--color-background-surface)] lg:h-full lg:w-56 lg:border-b-0 lg:border-r";
 
+// A separately browsed directory keeps relative tree keys but references files
+// by their absolute path. This is presentation scope, never a preview grant.
+export const WorkspaceExplorerReferenceRootContext = createContext<string | null>(null);
+
+function useExplorerReferencePath() {
+  const referenceRoot = useContext(WorkspaceExplorerReferenceRootContext);
+  return (path: string) =>
+    referenceRoot === null ? path : joinWorkspaceRelativePath(referenceRoot, path);
+}
+
 // Marks the drag payload so the chat composer can accept it as a reference.
 export function setFileReferenceDragData(dataTransfer: DataTransfer, path: string): void {
   dataTransfer.effectAllowed = "copy";
@@ -94,6 +108,7 @@ function shouldShowExplorerEntry(entry: ProjectFileSystemEntry): boolean {
  */
 export function useExplorerEntryPrefetch(cwd: string | null) {
   const queryClient = useQueryClient();
+  const referenceRoot = useContext(WorkspaceExplorerReferenceRootContext);
   return (entry: Pick<ProjectFileSystemEntry, "path" | "kind">) => {
     if (!cwd) {
       return;
@@ -106,6 +121,11 @@ export function useExplorerEntryPrefetch(cwd: string | null) {
           includeFiles: true,
         }),
       );
+      return;
+    }
+    // An external folder is a browsing root, not a replacement workspace. Its
+    // files must still be opened through the normal per-file preview grant.
+    if (referenceRoot !== null) {
       return;
     }
     void queryClient.prefetchQuery(projectReadFileQueryOptions({ cwd, relativePath: entry.path }));
@@ -142,6 +162,8 @@ const ExplorerRow = forwardRef<
   ref,
 ) {
   const isDirectory = entry.kind === "directory";
+  const resolveReferencePath = useExplorerReferencePath();
+  const referencePath = resolveReferencePath(entry.path);
   // Directory rows are the Collapsible trigger: chain Base UI's injected onClick
   // (which toggles open/close) and skip file selection. File rows open the preview.
   const handleClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
@@ -159,7 +181,7 @@ const ExplorerRow = forwardRef<
     onEntryContextMenu(entry, { x: event.clientX, y: event.clientY });
   };
   const handleDragStart = (event: ReactDragEvent<HTMLButtonElement>) => {
-    setFileReferenceDragData(event.dataTransfer, entry.path);
+    setFileReferenceDragData(event.dataTransfer, referencePath);
   };
 
   return (
@@ -170,7 +192,7 @@ const ExplorerRow = forwardRef<
       type="button"
       className={fileRowClassName(selected, cn("h-7 pr-2", className))}
       style={fileRowIndentStyle(depth)}
-      title={entry.path}
+      title={referencePath}
       draggable
       onDragStart={handleDragStart}
       onClick={handleClick}
@@ -308,16 +330,26 @@ function WorkspaceDirectory(props: {
 function useTreeEntryContextMenu(
   onReferenceInChat: ((reference: ChatFileReference) => void) | undefined,
 ) {
+  const resolveReferencePath = useExplorerReferencePath();
   return (entry: ProjectFileSystemEntry, position: { x: number; y: number }) => {
-    void showFileReferenceContextMenu({ path: entry.path, position, onReferenceInChat });
+    void showFileReferenceContextMenu({
+      path: resolveReferencePath(entry.path),
+      position,
+      onReferenceInChat,
+    });
   };
 }
 
 function useResultEntryContextMenu(
   onReferenceInChat: ((reference: ChatFileReference) => void) | undefined,
 ) {
+  const resolveReferencePath = useExplorerReferencePath();
   return (path: string, position: { x: number; y: number }) => {
-    void showFileReferenceContextMenu({ path, position, onReferenceInChat });
+    void showFileReferenceContextMenu({
+      path: resolveReferencePath(path),
+      position,
+      onReferenceInChat,
+    });
   };
 }
 
@@ -394,6 +426,8 @@ function WorkspaceSearchResultRow(props: {
 }) {
   const { entry, onEntryContextMenu, onPrefetchEntry, onSelectFile } = props;
   const { dir, name } = splitRepoRelativePath(entry.path);
+  const resolveReferencePath = useExplorerReferencePath();
+  const referencePath = resolveReferencePath(entry.path);
   const handlePrefetch = () => {
     onPrefetchEntry(entry);
   };
@@ -403,10 +437,10 @@ function WorkspaceSearchResultRow(props: {
       {...EXPLORER_ROW_PROPS}
       type="button"
       className={fileRowClassName(props.selected, "h-8 px-2")}
-      title={entry.path}
+      title={referencePath}
       draggable
       onDragStart={(event) => {
-        setFileReferenceDragData(event.dataTransfer, entry.path);
+        setFileReferenceDragData(event.dataTransfer, referencePath);
       }}
       onClick={() => onSelectFile(entry.path)}
       onPointerEnter={handlePrefetch}

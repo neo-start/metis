@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { ThreadId } from "@synara/contracts";
-import { isNormalizedWindowsAbsolutePath } from "@synara/shared/path";
+import { isNormalizedWindowsAbsolutePath, joinWorkspaceRelativePath } from "@synara/shared/path";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { directoryChain, useExplorerRevealRequestStore } from "~/explorerRevealRequestStore";
@@ -28,8 +28,11 @@ const DOCK_EXPLORER_SIDEBAR_CLASS =
   "flex h-full min-h-0 w-60 shrink-0 flex-col border-r border-border/65 bg-[var(--color-background-surface)]";
 
 export const DockExplorerPane = function DockExplorerPane(props: {
-  threadId: ThreadId;
+  threadId?: ThreadId;
   workspaceRoot: string | null;
+  /** A separately browsed directory stays read-only and previews absolute paths
+   * against the chat's original workspace and per-file preview grants. */
+  previewWorkspaceRoot?: string | null;
   isVisible: boolean;
   onReferenceInChat?: ((reference: ChatFileReference) => void) | undefined;
   onAskWhyInChat?: ((reference: ChatFileReference) => void) | undefined;
@@ -41,11 +44,12 @@ export const DockExplorerPane = function DockExplorerPane(props: {
     () => new Set<string>(),
   );
   const [searchQuery, setSearchQuery] = useState("");
+  const scopedPreview = props.previewWorkspaceRoot !== undefined;
 
   // Reveal requests (e.g. picking a folder in the Cmd+P palette) expand the
   // full ancestor chain and clear any name filter so the tree is what shows.
-  const revealRequest = useExplorerRevealRequestStore(
-    (state) => state.requestsByThreadId[props.threadId],
+  const revealRequest = useExplorerRevealRequestStore((state) =>
+    props.threadId ? state.requestsByThreadId[props.threadId] : undefined,
   );
   useEffect(() => {
     if (!revealRequest) return;
@@ -93,6 +97,10 @@ export const DockExplorerPane = function DockExplorerPane(props: {
 
   const selectionRequestRef = useRef(0);
   const handleSelectFile = (path: string) => {
+    if (scopedPreview) {
+      setSelectedFilePath(path);
+      return;
+    }
     const request = ++selectionRequestRef.current;
     void flushWorkspaceEditors(queryClient, props.workspaceRoot).then((saved) => {
       if (saved && request === selectionRequestRef.current) setSelectedFilePath(path);
@@ -126,10 +134,18 @@ export const DockExplorerPane = function DockExplorerPane(props: {
       />
       <div className="flex min-h-0 min-w-0 flex-1">
         <WorkspaceFilePreview
-          workspaceRoot={props.workspaceRoot}
-          filePath={selectedFilePath}
+          workspaceRoot={
+            props.previewWorkspaceRoot === undefined
+              ? props.workspaceRoot
+              : props.previewWorkspaceRoot
+          }
+          filePath={
+            scopedPreview && props.workspaceRoot && selectedFilePath
+              ? joinWorkspaceRelativePath(props.workspaceRoot, selectedFilePath)
+              : selectedFilePath
+          }
           liveRevalidationEnabled={props.isVisible}
-          editable
+          editable={!scopedPreview}
           emptyState={
             <PanelStateMessage density="compact" fill="flex">
               <p>Select a file from the tree to view it.</p>
