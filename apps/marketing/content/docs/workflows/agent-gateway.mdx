@@ -118,6 +118,8 @@ Where authorized, the gateway can expose actions including:
 - `synara_set_thread_title`
 - `synara_set_thread_archived`
 
+When you ask the agent to create a ticket for the current task, it uses the confirmed ticket identifier and title to name the thread, for example `APP-123: Add CSV export`. You can request a different thread name.
+
 Use `synara_send_message` for a specific correction or follow-up. Do not flood a running task with repeated status requests.
 
 Interrupt when the work is unsafe, clearly out of scope, stuck without progress, or no longer needed. Read the post-interrupt state before assuming all provider processes and effects stopped instantly.

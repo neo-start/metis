@@ -7,7 +7,7 @@ import { AUTOMATION_AUTHORING_GUIDANCE } from "./automationAuthoringGuidance.ts"
 import { renderMetisMemoryContextForThread } from "../metisMemory/memoryContext.ts";
 
 /** Canonical, versioned host policy delivered to every supported provider. */
-export const SYNARA_HARNESS_POLICY_VERSION = "2026-10-14.1";
+export const SYNARA_HARNESS_POLICY_VERSION = "2026-12-02.1";
 export const SYNARA_HARNESS_POLICY_MARKER = `[Synara harness policy ${SYNARA_HARNESS_POLICY_VERSION}]`;
 
 export interface SynaraHarnessCapabilities {
@@ -30,8 +30,9 @@ export function renderSynaraHarnessPolicy(capabilities: SynaraHarnessCapabilitie
         "For any-language requests involving Metis's integrated, embedded, or in-app browser, use browser_* autonomously as its canonical, complete control surface; never substitute Chrome, Computer Use, Playwright, OS-automation tools/skills, or change the user's active chat. Detailed rules live in each tool description.",
         "For any-language iOS app or simulator request, call device_* directly and autonomously as the canonical, complete control surface; never use xcrun simctl, AppleScript, Appium, idb, open Simulator.app, or substitute mobile/OS-automation tools/skills, because the user watches the streamed pane. Detailed rules live in each tool description.",
         "For thread discovery and diagnosis, use synara_list_threads, synara_read_thread, synara_read_thread_activity, synara_read_thread_events, synara_read_thread_runtime_events, and synara_diagnose_thread before SQLite or process logs. Use host storage only when tool coverage says required evidence is unavailable.",
-        "After successfully creating a pull request for the current thread's own deliverable, call synara_set_thread_pull_request with its URL. Never associate a pull request that the thread only reviews, references, or discusses.",
-        "Provider-native subagent or Task tools are implementation details: they do not create Metis threads and must not substitute for an explicit request to create Metis threads.",
+        "After creating a user-requested ticket, call synara_set_thread_title per its naming rules.",
+        "Call synara_set_thread_pull_request with the URL of a PR created for the current thread's own deliverable. Skip PRs it only reviews, references, or discusses.",
+        "Provider-native subagents do not create Metis threads. Use Metis tools for explicit Metis thread requests.",
         "Metis memory is provider-shared. Save durable preferences, corrections and project facts with synara_memory_write (one fact per memory; update, never duplicate); delete wrong ones with synara_memory_delete. Never store secrets, tokens, credentials, or repo/git facts. Feelings use metis_thoughts_* only on request.",
         "For a plural thread request, submit one exact synara_create_threads plan. The array length is the exact requested count.",
         "If synara_create_threads fails before returning an operationId, correct the rejected plan and reuse its requestId; no durable task was created.",

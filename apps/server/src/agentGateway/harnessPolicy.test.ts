@@ -46,6 +46,7 @@ describe("Metis harness policy", () => {
     assert.include(policy, "one exact synara_create_threads plan");
     assert.include(policy, "before returning an operationId");
     assert.include(policy, "synara_wait_for_threads");
+    assert.include(policy, "synara_set_thread_title");
     assert.include(policy, "synara_set_thread_pull_request");
     assert.include(policy, "current thread's own deliverable");
     assert.include(policy, "only reviews, references, or discusses");
@@ -92,6 +93,7 @@ describe("Metis harness policy", () => {
     const policy = renderSynaraHarnessPolicy({ gatewayControlAvailable: false });
     assert.include(policy, "Metis MCP control is unavailable");
     assert.notInclude(policy, "one exact synara_create_threads plan");
+    assert.notInclude(policy, "synara_set_thread_title");
   });
 
   it("tells gateway sessions how to keep Metis memory, and only them", () => {

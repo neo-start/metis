@@ -2102,6 +2102,10 @@ describe("AgentGateway", () => {
       assert.include(setThreadGoal?.description ?? "", "achieved: true");
       assert.include(setThreadGoal?.description ?? "", "blocked: true");
 
+      const setThreadTitle = tools.find((tool) => tool.name === "synara_set_thread_title");
+      assert.include(setThreadTitle?.description ?? "", "<identifier>: <title>");
+      assert.deepEqual(setThreadTitle?.inputSchema.required, ["title"]);
+
       const setThreadPullRequest = tools.find(
         (tool) => tool.name === "synara_set_thread_pull_request",
       );
@@ -5763,6 +5767,27 @@ describe("AgentGateway", () => {
         type: "thread.meta.update",
         threadId: "thread-child",
         goal: "",
+      });
+    }).pipe(Effect.provide(gatewayLayer));
+  });
+
+  it.effect("renames the calling thread when threadId is omitted", () => {
+    const { gatewayLayer, makeHarness } = makeHarnessLayer(baseThreads);
+    return Effect.gen(function* () {
+      const harness = yield* makeHarness;
+      const title = "APP-123: 添加 CSV 导出";
+      const response = yield* harness.callTool({
+        token: "token-parent",
+        name: "synara_set_thread_title",
+        args: { title },
+      });
+
+      assert.isFalse(isToolError(response.result), toolErrorText(response.result));
+      assert.deepEqual(toolResultJson(response.result), { threadId: "thread-parent", title });
+      assert.deepInclude(harness.dispatched[0] as unknown as Record<string, unknown>, {
+        type: "thread.meta.update",
+        threadId: "thread-parent",
+        title,
       });
     }).pipe(Effect.provide(gatewayLayer));
   });
