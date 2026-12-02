@@ -15,6 +15,7 @@ Synara is a multi-provider coding-agent workspace with web, server, CLI, and des
 
 ## Coding Principles
 
+- **Initialize every variable at declaration.** Choose an initial value that represents its actual starting state. If the value is computed later, declare the variable where that value becomes available.
 - **No hardcoding.** Do not hardcode product copy, translations, search synonyms, environment-specific configuration, or copies of business metadata in consuming code. Reuse existing locale keys, domain definitions, registries, and configuration.
 - Feature and settings labels, routes, enums, and theme values must come from their owning source of truth. Search and navigation must use those definitions and resource titles, not maintain parallel multilingual alias tables.
 - Define new values once in the appropriate owning source, then reference them. Moving duplicated literals into local named constants, arrays, or maps does not satisfy this rule.
