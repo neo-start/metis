@@ -61,6 +61,10 @@ import {
   classifyTerminalTurnApplicability,
   isStartedTurnApplicable,
 } from "../../provider/terminalTurnApplicability.ts";
+import { createdTicketThreadTitle, requestsTicketCreation } from "../createdTicketTitle.ts";
+import { isAutomaticThreadTitle } from "../automaticThreadTitle.ts";
+import { ProjectionThreadMessageRepository } from "../../persistence/Services/ProjectionThreadMessages.ts";
+import { ProjectionThreadMessageRepositoryLive } from "../../persistence/Layers/ProjectionThreadMessages.ts";
 import { ProjectionTurnRepository } from "../../persistence/Services/ProjectionTurns.ts";
 import { ProjectionTurnRepositoryLive } from "../../persistence/Layers/ProjectionTurns.ts";
 import {
@@ -666,6 +670,7 @@ const make = Effect.gen(function* () {
   const providerService = yield* ProviderService;
   const computerService = yield* Effect.serviceOption(ComputerService);
   const projectionTurnRepository = yield* ProjectionTurnRepository;
+  const projectionMessages = yield* ProjectionThreadMessageRepository;
   const pendingInteractions = yield* ProjectionPendingInteractionRepository;
   const runtimeEvents = yield* ProviderRuntimeEventRepository;
   const commandReceipts = yield* OrchestrationCommandReceiptRepository;
@@ -985,6 +990,67 @@ const make = Effect.gen(function* () {
         .pipe(Effect.catch(() => Effect.succeed(Option.none()))),
     );
     return shell ? threadDetailFromShell(shell) : undefined;
+  });
+
+  const renameFromCreatedTicket = Effect.fnUntraced(function* (
+    event: ProviderRuntimeEvent,
+    thread: OrchestrationThread,
+    turnId: TurnId,
+  ) {
+    const turn = Option.getOrUndefined(
+      yield* projectionTurnRepository.getByTurnId({ threadId: thread.id, turnId }),
+    );
+    if (!turn?.assistantMessageId) return;
+    // Normal sends are correlated by pendingMessageId. A native steer may be
+    // bound directly to the running turn. Never borrow a prompt from a sibling turn.
+    const user = thread.messages.findLast(
+      (message) =>
+        message.role === "user" &&
+        (message.id === turn.pendingMessageId || message.turnId === turnId),
+    );
+    if (
+      !user ||
+      user.source !== "native" ||
+      (user.dispatchOrigin ?? "user") !== "user" ||
+      !requestsTicketCreation(user.text)
+    ) {
+      return;
+    }
+    // The terminal flush can persist buffered text after we loaded the thread.
+    const answer = Option.getOrUndefined(
+      yield* projectionMessages.getByThreadAndMessageId({
+        threadId: thread.id,
+        messageId: turn.assistantMessageId,
+      }),
+    );
+    if (answer?.role !== "assistant" || answer.isStreaming || answer.turnId !== turnId) return;
+    const title = createdTicketThreadTitle(user.text, answer.text);
+    if (!title || title === thread.title) return;
+
+    const firstPrompt = thread.messages.find((message) => message.role === "user")?.text ?? "";
+    // A slow first-turn title may win the initial compare-and-set. Recheck its
+    // origin before retrying, so a simultaneous manual rename always wins.
+    yield* Effect.gen(function* () {
+      const sequence = yield* orchestrationEngine.getThreadTitleHighWaterSequence(thread.id);
+      const lastTitle = Option.getOrUndefined(
+        yield* Stream.runHead(
+          orchestrationEngine.readThreadEventsThrough(thread.id, sequence - 1, sequence),
+        ),
+      );
+      if (!lastTitle || !isAutomaticThreadTitle(lastTitle, firstPrompt)) return;
+      yield* orchestrationEngine.dispatch({
+        type: "thread.meta.update",
+        commandId: providerCommandId(event, "created-ticket-title", `${thread.id}:${sequence}`),
+        threadId: thread.id,
+        expectedTitleSequence: sequence,
+        title,
+      });
+    }).pipe(
+      Effect.retry({
+        times: 1,
+        while: (error) => error._tag === "OrchestrationCommandInvariantError",
+      }),
+    );
   });
 
   const getProjectShell = Effect.fnUntraced(function* (
@@ -2758,6 +2824,22 @@ const make = Effect.gen(function* () {
             turnId: finalizedTurnId,
             updatedAt: now,
           });
+          if (
+            shouldApplyThreadLifecycle &&
+            thread.archivedAt == null &&
+            event.type === "turn.completed" &&
+            runtimeTurnState(event) === "completed"
+          ) {
+            yield* renameFromCreatedTicket(event, thread, finalizedTurnId).pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning("could not apply created ticket title", {
+                  threadId: thread.id,
+                  turnId: finalizedTurnId,
+                  cause: Cause.pretty(cause),
+                }),
+              ),
+            );
+          }
           yield* clearProviderDiffPlaceholder(thread.id, finalizedTurnId);
         }
       }
@@ -3562,6 +3644,7 @@ export const ProviderRuntimeIngestionLive = Layer.effect(
   Layer.provide(
     Layer.mergeAll(
       ProjectionTurnRepositoryLive,
+      ProjectionThreadMessageRepositoryLive,
       ProjectionPendingInteractionRepositoryLive,
       ProviderRuntimeEventRepositoryLive,
       OrchestrationCommandReceiptRepositoryLive,

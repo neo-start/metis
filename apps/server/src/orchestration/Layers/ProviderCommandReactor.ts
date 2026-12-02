@@ -1,3 +1,4 @@
+import { FIRST_TURN_TITLE_GENERATED, FIRST_TURN_TITLE_FALLBACK } from "../automaticThreadTitle.ts";
 import { appendAppSnapPromptContext } from "../../provider/appSnapPromptContext.ts";
 import { isTruncatedFork } from "../forkTruncation.ts";
 import {
@@ -3393,7 +3394,7 @@ const make = Effect.gen(function* () {
         yield* orchestrationEngine
           .dispatch({
             type: "thread.meta.update",
-            commandId: serverCommandId("thread-title-fallback-rename"),
+            commandId: serverCommandId(FIRST_TURN_TITLE_FALLBACK),
             threadId: input.threadId,
             title: fallbackTitle,
             expectedTitleSequence,
@@ -3444,7 +3445,7 @@ const make = Effect.gen(function* () {
     yield* orchestrationEngine
       .dispatch({
         type: "thread.meta.update",
-        commandId: serverCommandId("thread-title-rename"),
+        commandId: serverCommandId(FIRST_TURN_TITLE_GENERATED),
         threadId: input.threadId,
         title: nextTitle,
         expectedTitleSequence,

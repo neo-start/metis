@@ -502,6 +502,93 @@ describe("ProviderRuntimeIngestion", () => {
   }
 
   it.each([
+    {
+      titleOwner: "automatic",
+      state: "completed",
+      expected: "APP-123: 关注官方社媒送 100 credits",
+    },
+    { titleOwner: "manual", state: "completed", expected: "产品讨论" },
+    { titleOwner: "automatic", state: "failed", expected: "社媒奖励功能" },
+  ])("settles a $state ticket creation turn with a $titleOwner title", async (test) => {
+    const harness = await createHarness();
+    const threadId = asThreadId("thread-1");
+    const turnId = asTurnId("ticket-turn");
+    const createdAt = new Date().toISOString();
+    const event = { provider: "codex" as const, threadId, turnId, createdAt };
+    await Effect.runPromise(
+      harness.engine.dispatch({
+        type: "thread.turn.start",
+        commandId: CommandId.makeUnsafe("start-ticket-turn"),
+        threadId,
+        message: {
+          role: "user",
+          messageId: asMessageId("ticket-request"),
+          text: "创建 ticket 然后我们一起来聊一下这个功能",
+          attachments: [],
+        },
+        interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+        runtimeMode: "approval-required",
+        assistantDeliveryMode: "buffered",
+        createdAt,
+      }),
+    );
+    await harness.drain();
+    harness.emit({ ...event, type: "turn.started", eventId: asEventId("ticket-turn-started") });
+    await waitForThread(harness.engine, (t) => t.session?.activeTurnId === turnId);
+    await Effect.runPromise(
+      harness.engine.dispatch({
+        type: "thread.meta.update",
+        threadId,
+        commandId: CommandId.makeUnsafe("server:thread-title-rename:ticket-turn"),
+        title: "社媒奖励功能",
+      }),
+    );
+    harness.emit({
+      ...event,
+      type: "item.completed",
+      itemId: asItemId("progress"),
+      eventId: asEventId("progress-completed"),
+      payload: {
+        itemType: "assistant_message",
+        status: "completed",
+        detail: "我会先查看关联工单。",
+      },
+    });
+    if (test.titleOwner === "manual") {
+      await Effect.runPromise(
+        harness.engine.dispatch({
+          type: "thread.meta.update",
+          threadId,
+          commandId: CommandId.makeUnsafe("user-rename"),
+          title: "产品讨论",
+        }),
+      );
+    }
+    harness.emit({
+      ...event,
+      type: "content.delta",
+      itemId: asItemId("ticket-receipt"),
+      eventId: asEventId("receipt-delta"),
+      payload: {
+        streamKind: "assistant_text",
+        delta:
+          "已创建 [APP-123 · 关注官方社媒送 100 credits](https://linear.app/example/issue/APP-123)，状态为 Todo。已关联现有的 [APP-99 · 产品页社媒入口](https://linear.app/example/issue/APP-99)。",
+      },
+    });
+    harness.emit({
+      ...event,
+      type: "turn.completed",
+      eventId: asEventId("ticket-turn-completed"),
+      payload: { state: test.state },
+    });
+    await waitForThread(harness.engine, (t) =>
+      t.messages.some((m) => m.id === "assistant:ticket-receipt" && !m.streaming),
+    );
+    await harness.drain();
+    expect((await harness.readProjectedThread())?.title).toBe(test.expected);
+  });
+
+  it.each([
     { type: "turn.completed", payload: { state: "completed" } },
     { type: "turn.completed", payload: { state: "failed" } },
     { type: "turn.completed", payload: { state: "interrupted" } },
