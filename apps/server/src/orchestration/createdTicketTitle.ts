@@ -34,6 +34,10 @@ function stripFencedExamples(text: string): string {
   return text.replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[ \t]*$|(?![\s\S]))/gmu, "");
 }
 
+export function formatTicketThreadTitle(identifier: string, title: string): string {
+  return `${identifier}：${title}`;
+}
+
 function titleFromReceipt(receipt: string): string | null {
   // Markdown emphasis often wraps the entire receipt.
   const visible = receipt.replace(/^([*_]{2}|`)(.+?)\1/u, "$2");
@@ -61,7 +65,7 @@ function titleFromReceipt(receipt: string): string | null {
   const display = title.trim();
   if (!delimited && /[。；;，]|\.\s|,\s|\b[A-Z][A-Z0-9]*-\d+\b/u.test(display)) return null;
   if (!display || display.length > 512 || /[\p{Cc}\p{Cf}]/u.test(display)) return null;
-  return `${identifier}: ${display}`;
+  return formatTicketThreadTitle(identifier, display);
 }
 
 export function requestsTicketCreation(userText: string): boolean {

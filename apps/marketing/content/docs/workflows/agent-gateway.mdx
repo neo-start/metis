@@ -118,7 +118,7 @@ Where authorized, the gateway can expose actions including:
 - `synara_set_thread_title`
 - `synara_set_thread_archived`
 
-When you ask the agent to create a ticket for the current task, it uses the confirmed ticket identifier and title to name the thread, for example `APP-123: Add CSV export`. If the agent finishes with a creation confirmation and the thread still has its automatic name, Metis also checks the final reply for the new ticket’s identifier and title. A link to a related ticket can appear in the same reply. You can request a different thread name.
+When you ask the agent to create a ticket for the current task, it uses the confirmed ticket identifier and title to name the thread, separated by a full-width colon, for example `APP-123：Add CSV export`. If the agent finishes with a creation confirmation and the thread still has its automatic name, Metis also checks the final reply for the new ticket’s identifier and title. A link to a related ticket can appear in the same reply. You can request a different thread name.
 
 Use `synara_send_message` for a specific correction or follow-up. Do not flood a running task with repeated status requests.
 

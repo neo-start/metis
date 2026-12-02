@@ -5,7 +5,7 @@ const request =
   "创建 ticket 然后我们一起来聊一下，怎么处理这个实现这个功能，你先给我你的想法，然后我来评审";
 const created = "[APP-20 · 关注官方社媒送 100 credits](https://linear.app/team/issue/APP-20)";
 const related = "[APP-10 · 产品页社媒入口](https://linear.app/team/issue/APP-10)";
-const title = "APP-20: 关注官方社媒送 100 credits";
+const title = "APP-20：关注官方社媒送 100 credits";
 
 it("uses the confirmed new issue when the same paragraph links an existing issue", () => {
   const final = `已创建 ${created}，状态为 Todo。已关联现有的 ${related}，这次的工单负责领取流程和奖励到账。`;
@@ -17,16 +17,17 @@ it.each([
   ["我们来创建一个 ticket", `已创建 ${created}`, title],
   ["给这个功能建个工单", `已创建 ${created}`, title],
   ["请创建一个新的 Ticket", "已创建 APP-20: 关注官方社媒送 100 credits", title],
-  ["Please open a Linear issue", "I created APP-20: Add CSV export", "APP-20: Add CSV export"],
+  ["创建工单", "已创建 APP-20：导出: CSV", "APP-20：导出: CSV"],
+  ["Please open a Linear issue", "I created APP-20: Add CSV export", "APP-20：Add CSV export"],
   [
     "Create a ticket",
     "Created [Export to CSV](https://linear.app/team/issue/APP-2/stale-slug).",
-    "APP-2: Export to CSV",
+    "APP-2：Export to CSV",
   ],
   [
     "Create a ticket",
     "Created [APP-2](https://linear.app/team/issue/APP-2/old) — Add CSV export",
-    "APP-2: Add CSV export",
+    "APP-2：Add CSV export",
   ],
 ])("reads the displayed title in %s → %s", (user, final, expected) => {
   expect(createdTicketThreadTitle(user, final)).toBe(expected);

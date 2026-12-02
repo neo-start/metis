@@ -505,9 +505,14 @@ describe("ProviderRuntimeIngestion", () => {
     {
       titleOwner: "automatic",
       state: "completed",
-      expected: "APP-123: 关注官方社媒送 100 credits",
+      expected: "APP-123：关注官方社媒送 100 credits",
     },
-    { titleOwner: "manual", state: "completed", expected: "产品讨论" },
+    {
+      titleOwner: "agent-ascii",
+      state: "completed",
+      expected: "APP-123：关注官方社媒送 100 credits",
+    },
+    { titleOwner: "manual", state: "completed", expected: "APP-123: 关注官方社媒送 100 credits" },
     { titleOwner: "automatic", state: "failed", expected: "社媒奖励功能" },
   ])("settles a $state ticket creation turn with a $titleOwner title", async (test) => {
     const harness = await createHarness();
@@ -554,13 +559,15 @@ describe("ProviderRuntimeIngestion", () => {
         detail: "我会先查看关联工单。",
       },
     });
-    if (test.titleOwner === "manual") {
+    if (test.titleOwner === "manual" || test.titleOwner === "agent-ascii") {
       await Effect.runPromise(
         harness.engine.dispatch({
           type: "thread.meta.update",
           threadId,
-          commandId: CommandId.makeUnsafe("user-rename"),
-          title: "产品讨论",
+          commandId: CommandId.makeUnsafe(
+            test.titleOwner === "manual" ? "user-rename" : "agent:test:rename",
+          ),
+          title: "APP-123: 关注官方社媒送 100 credits",
         }),
       );
     }

@@ -2103,7 +2103,7 @@ describe("AgentGateway", () => {
       assert.include(setThreadGoal?.description ?? "", "blocked: true");
 
       const setThreadTitle = tools.find((tool) => tool.name === "synara_set_thread_title");
-      assert.include(setThreadTitle?.description ?? "", "<identifier>: <title>");
+      assert.include(setThreadTitle?.description ?? "", "<identifier>：<title>");
       assert.deepEqual(setThreadTitle?.inputSchema.required, ["title"]);
 
       const setThreadPullRequest = tools.find(
@@ -5775,7 +5775,7 @@ describe("AgentGateway", () => {
     const { gatewayLayer, makeHarness } = makeHarnessLayer(baseThreads);
     return Effect.gen(function* () {
       const harness = yield* makeHarness;
-      const title = "APP-123: 添加 CSV 导出";
+      const title = "APP-123：添加 CSV 导出";
       const response = yield* harness.callTool({
         token: "token-parent",
         name: "synara_set_thread_title",

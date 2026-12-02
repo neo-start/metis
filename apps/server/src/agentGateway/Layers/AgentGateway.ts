@@ -55,6 +55,7 @@ import { Effect, Layer, Option, Schema } from "effect";
 import { GitCore } from "../../git/Services/GitCore.ts";
 import { GitManager } from "../../git/Services/GitManager.ts";
 import { ServerConfig } from "../../config.ts";
+import { formatTicketThreadTitle } from "../../orchestration/createdTicketTitle.ts";
 import { OrchestrationEngineService } from "../../orchestration/Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { AutomationService } from "../../automation/Services/AutomationService.ts";
@@ -639,8 +640,7 @@ export const makeAgentGateway = Effect.gen(function* () {
     requiresActiveTurn: true,
     definition: {
       name: "synara_set_thread_title",
-      description:
-        "Rename a Metis thread. After the tracker confirms creation of a user-requested ticket for the current task, rename your own thread to '<identifier>: <title>' using the exact ticket identifier and title. Honor an explicit naming preference. For multiple tickets, use this convention only for a clearly designated primary ticket.",
+      description: `Rename a Metis thread. After the tracker confirms creation of a user-requested ticket for the current task, rename your own thread to '${formatTicketThreadTitle("<identifier>", "<title>")}' using the exact ticket identifier and title, with a full-width colon and no surrounding spaces. Honor an explicit naming preference. For multiple tickets, use this convention only for a clearly designated primary ticket.`,
       inputSchema: {
         type: "object",
         properties: {

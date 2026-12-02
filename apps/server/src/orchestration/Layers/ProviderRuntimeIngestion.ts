@@ -1037,7 +1037,15 @@ const make = Effect.gen(function* () {
           orchestrationEngine.readThreadEventsThrough(thread.id, sequence - 1, sequence),
         ),
       );
-      if (!lastTitle || !isAutomaticThreadTitle(lastTitle, firstPrompt)) return;
+      if (!lastTitle) return;
+      // An agent following older rename guidance may already have set the same
+      // ticket title. Correct its separator without replacing a manual title.
+      const agentUsedAsciiColon =
+        lastTitle.type === "thread.meta-updated" &&
+        lastTitle.commandId?.startsWith("agent:") &&
+        lastTitle.commandId.endsWith(":rename") &&
+        lastTitle.payload.title?.replace(/^([A-Z][A-Z0-9]*-\d+):[ \t]*/u, "$1：") === title;
+      if (!agentUsedAsciiColon && !isAutomaticThreadTitle(lastTitle, firstPrompt)) return;
       yield* orchestrationEngine.dispatch({
         type: "thread.meta.update",
         commandId: providerCommandId(event, "created-ticket-title", `${thread.id}:${sequence}`),
