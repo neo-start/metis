@@ -101,7 +101,7 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
-async function setup(routerEnabled = false) {
+async function setup(routerEnabled = false, target: "controller" | "chat" = "controller") {
   const runtimeLayer = OrchestrationEngineLive.pipe(
     Layer.provideMerge(OrchestrationProjectionPipelineLive),
     Layer.provideMerge(OrchestrationProjectionSnapshotQueryLive),
@@ -136,7 +136,7 @@ async function setup(routerEnabled = false) {
       appId: "cli_test",
       appSecret: "test-secret-not-a-real-credential",
       allowedOpenIds: ["ou_owner"],
-      target: "controller",
+      target,
     }),
   );
   const mapPath = path.join(config.baseDir, "feishu-chats.json");
@@ -172,6 +172,7 @@ async function setup(routerEnabled = false) {
     new AgentRouter(path.join(config.stateDir, "router/receipts")),
     {
       generationCwd: config.stateDir,
+      isController: (id) => controller.isController(id),
       dispatch,
       generate,
       createWorker: async () => {
@@ -190,8 +191,8 @@ async function setup(routerEnabled = false) {
     routerEnabled ? bridgeEffect.pipe(Effect.provideService(RouterRuntime, inbox)) : bridgeEffect,
   );
   await runtime.runPromise(Scope.provide(bridge.start(), scope));
-  const complete = async (text: string) => {
-    const threadId = ThreadId.makeUnsafe((await controller.overview()).threadId!);
+  const complete = async (text: string, targetThreadId?: ThreadId) => {
+    const threadId = targetThreadId ?? ThreadId.makeUnsafe((await controller.overview()).threadId!);
     const turnId = TurnId.makeUnsafe(randomUUID());
     const messageId = MessageId.makeUnsafe(randomUUID());
     const stamp = () => ({
@@ -363,6 +364,33 @@ describe("Feishu Router ingress and passive delivery", () => {
     );
     expect(transport.contents).toContain("路由器负责分发消息。");
   });
+});
+
+it("streams legacy chat replies in place when the Router runtime is available", async () => {
+  const f = await setup(true, "chat");
+  const accept = vi.spyOn(f.inbox, "accept");
+  transport.afterSubmit = async () => {
+    const chats = JSON.parse(await fs.readFile(f.mapPath, "utf8"));
+    await f.complete("已在原会话处理", ThreadId.makeUnsafe(chats.oc_owner));
+  };
+  await f.receive("legacy-chat", "继续检查当前问题");
+  expect(transport.contents).toEqual(["已在原会话处理"]);
+  expect(transport.streamReplies).toHaveBeenCalledWith(
+    "oc_owner",
+    { text: "已在原会话处理" },
+    { replyTo: "legacy-chat" },
+  );
+  expect(accept).not.toHaveBeenCalled();
+  expect(f.generate).not.toHaveBeenCalled();
+  const chats = JSON.parse(await fs.readFile(f.mapPath, "utf8"));
+  const thread = (await f.runtime.runPromise(f.engine.getReadModel())).threads.find(
+    (entry) => entry.id === chats.oc_owner,
+  )!;
+  expect(thread.id).not.toBe((await f.controller.overview()).threadId);
+  expect(thread.messages.filter((message) => message.role === "user")).toHaveLength(1);
+  expect(thread.messages.some((message) => message.id.startsWith("router-"))).toBe(false);
+  await f.receive("legacy-chat", "继续检查当前问题");
+  expect(transport.streamReplies).toHaveBeenCalledTimes(1);
 });
 
 describe("Feishu instance-controller routing with real orchestration", () => {

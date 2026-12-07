@@ -277,6 +277,7 @@ function createSnapshotForTargetUser(options: {
   targetText: string;
   targetAttachmentCount?: number;
   sessionStatus?: OrchestrationSessionStatus;
+  controllerProject?: boolean;
 }): OrchestrationReadModel {
   const messages: Array<OrchestrationReadModel["threads"][number]["messages"][number]> = [];
 
@@ -318,9 +319,9 @@ function createSnapshotForTargetUser(options: {
     projects: [
       {
         id: PROJECT_ID,
-        kind: "project",
+        kind: options.controllerProject ? "chat" : "project",
         title: "Project",
-        workspaceRoot: "/repo/project",
+        workspaceRoot: options.controllerProject ? "/repo/metis-console" : "/repo/project",
         defaultModelSelection: {
           provider: "codex",
           model: "gpt-5",
@@ -5945,6 +5946,7 @@ describe("ChatView transcript geometry (full app)", () => {
       snapshot: createSnapshotForTargetUser({
         targetMessageId: MessageId.makeUnsafe("msg-router-rejected"),
         targetText: "controller conversation",
+        controllerProject: true,
       }),
     });
     try {
@@ -5978,6 +5980,7 @@ describe("ChatView transcript geometry (full app)", () => {
         snapshot: createSnapshotForTargetUser({
           targetMessageId: MessageId.makeUnsafe("msg-router-controller"),
           targetText: "controller conversation",
+          controllerProject: true,
           sessionStatus,
         }),
       });

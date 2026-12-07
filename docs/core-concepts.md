@@ -63,6 +63,12 @@ A turn is one cycle inside that task:
 A long task can contain many turns. Keep follow-ups connected to the same objective; create another
 task when the work needs a different owner, branch, or review boundary.
 
+With **Follow-up behavior → Auto**, ordinary chats execute requests in the current
+conversation, including the first message and follow-ups after a task finishes.
+Messages sent while it is busy queue in the same chat. The Metis controller can
+dispatch independent tasks; in an ordinary chat, ask explicitly when work should
+move to a separate task. Queue and Steer retain their existing controls.
+
 For work that should continue across several turns, set a deliberate
 [thread goal](https://www.trysynara.com/docs/features/thread-goals). A goal can continue after a
 clean turn, but queued user work, approvals, questions, interruptions, failures, and pause rules

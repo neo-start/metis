@@ -396,6 +396,7 @@ export const makeFeishuBridge = Effect.gen(function* () {
         const threadLink = buildThreadLink(bridgeConfig.publicOrigin, threadId);
         if (
           routerDelivery &&
+          bridgeConfig.target === "controller" &&
           message.resources.length === 0 &&
           (!text.trimStart().startsWith("/") || isStopCommand(text))
         ) {

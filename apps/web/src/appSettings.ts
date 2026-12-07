@@ -1754,8 +1754,9 @@ export function resolveAssistantDeliveryMode(
 
 /**
  * Resolves the dispatch mode for a composer submit. The preference applies only
- * while a turn is live. Auto uses the Router at submission; its explicit
- * Ctrl/Cmd+Enter bypass queues. Queue/Steer temporarily select the opposite mode.
+ * while a turn is live. Auto queues in ordinary conversations and uses the Router
+ * in the controller; Ctrl/Cmd+Enter explicitly queues there too. Queue/Steer
+ * temporarily select the opposite mode.
  */
 export function resolveFollowUpDispatchMode(input: {
   behavior: FollowUpBehavior;

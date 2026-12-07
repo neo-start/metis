@@ -28,6 +28,8 @@ export interface AgentRouterHost {
   dispatch(command: OrchestrationCommand): Promise<DispatchResult>;
   /** An empty, private working directory, not the user's repository. */
   generationCwd: string;
+  /** Only registered controller conversations implicitly dispatch independent work. */
+  isController?(id: ThreadId): Promise<boolean>;
   /** Only authorized controller conversations may receive instance-wide state. */
   listActiveThreads?(id: ThreadId): Promise<ReadonlyArray<OrchestrationThread> | null>;
   listWorkers?(id: ThreadId): Promise<ReadonlyArray<OrchestrationThread>>;
@@ -47,6 +49,7 @@ const SavedDispatch = Schema.Struct({
   replyCreatedAt: Schema.optional(Schema.String),
   presentationVersion: Schema.optional(Schema.Literal(1)),
   followup: Schema.optional(Schema.Boolean),
+  inPlace: Schema.optional(Schema.Literal(true)),
   fingerprint: Schema.String,
   commands: Schema.Array(PlannedCommand),
   resultSequence: Schema.optional(Schema.Number),
@@ -157,7 +160,13 @@ export class AgentRouter {
         receipt.presentationVersion !== 1
       )
         return;
-      return { workerId: receipt.workerId, followup: receipt.followup ?? false };
+      return {
+        workerId: receipt.workerId,
+        followup: receipt.followup ?? false,
+        ...(receipt.inPlace && receipt.resultSequence !== undefined
+          ? { inPlace: true as const }
+          : {}),
+      };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
       throw error;
@@ -252,6 +261,11 @@ export class AgentRouter {
         commands,
         presentationVersion: 1,
         sourceThreadId: command.threadId,
+        ...(commands.length === 1 &&
+        commands[0]?.type === "thread.turn.start" &&
+        commands[0].threadId === command.threadId
+          ? { inPlace: true as const }
+          : {}),
         replyCreatedAt: new Date().toISOString(),
       };
       await Effect.runPromise(
@@ -326,6 +340,7 @@ export class AgentRouter {
           fingerprint,
           presentationVersion: saved.presentationVersion,
           followup: saved.followup,
+          ...(saved.inPlace ? { inPlace: true as const } : {}),
           commands: [],
           resultSequence: result.sequence,
           workerId: workerBinding,
@@ -345,7 +360,13 @@ export class AgentRouter {
   ): Promise<ReadonlyArray<PlannedCommand>> {
     const generatedReplies = new Set<string>();
     const plans = await this.selectPlan(command, thread, host, key, predecessors, generatedReplies);
-    if (!canRouteTurn(command)) return plans;
+    if (
+      !canRouteTurn(command) ||
+      (plans.length === 1 &&
+        plans[0]?.type === "thread.turn.start" &&
+        plans[0].threadId === command.threadId)
+    )
+      return plans;
     const present = (facts: unknown, mode: "status" | "acknowledgement") =>
       presentRouterResponse(host.generate, {
         cwd: host.generationCwd,
@@ -385,13 +406,6 @@ export class AgentRouter {
         }
         finalized.push({ ...planned, messages });
       } else {
-        // Rich requests retain the typed execution protocol. Eligible plain requests
-        // must still pass through Router before any work is dispatched.
-        if (plans.length === 1 && planned.type === "thread.turn.start")
-          await present(
-            { action: "execute request", request: command.message.text },
-            "acknowledgement",
-          );
         finalized.push(planned);
       }
     }
@@ -456,6 +470,13 @@ export class AgentRouter {
       };
     };
     if (!canRouteTurn(command)) return [workerCommand];
+    const controller = (await host.isController?.(thread.id)) ?? false;
+    const independent = /^(?:新任务[：:]|new task:)/iu.test(command.message.text.trim());
+    const explicit = /^(?:任务|task)\s+(\S+)\s+([\s\S]+)$/iu.exec(command.message.text.trim());
+    // Auto is a dispatch preference, not permission to move ordinary conversation
+    // into another thread. Existing callers may still explicitly address owned work.
+    if (!controller && !independent && !explicit && !command.routerSourceCommandId)
+      return [workerCommand];
     if (!command.routerSourceCommandId && isRouterGreeting(command.message.text)) {
       return [reply("我在，收到你的消息了。")];
     }
@@ -496,9 +517,10 @@ export class AgentRouter {
       ];
     }
     const workers = host.listWorkers ? await host.listWorkers(thread.id) : [];
-    const tasks = [...(routerHasActiveTurn(thread) ? [thread] : []), ...workers].filter(
-      (task) => !task.deletedAt && !task.archivedAt && !task.sidechatExpiredAt,
-    );
+    const tasks = [
+      ...(!controller || routerHasActiveTurn(thread) ? [thread] : []),
+      ...workers,
+    ].filter((task) => !task.deletedAt && !task.archivedAt && !task.sidechatExpiredAt);
     const resolveRequest = async (id: string) => {
       const pending = predecessors.find((entry) => entry.command.commandId === id);
       if (pending) await pending.result.catch(() => undefined);
@@ -520,11 +542,8 @@ export class AgentRouter {
         throw error;
       }
     };
-    let referencedTask: OrchestrationThread | undefined;
-    if (
-      command.routerSourceCommandId &&
-      !/^(?:新任务[：:]|new task:)/iu.test(command.message.text.trim())
-    ) {
+    let referencedTask: OrchestrationThread | undefined = undefined;
+    if (command.routerSourceCommandId && !independent) {
       referencedTask = await resolveRequest(command.routerSourceCommandId);
       if (!referencedTask)
         return [reply("我还无法确认你引用的是哪件事，这条补充尚未追加。请说一下要修改的内容。")];
@@ -560,13 +579,7 @@ export class AgentRouter {
         reply("已请求停止当前任务，正在等待执行器确认。已发生的操作不会因此撤销。"),
       ];
     }
-    if (
-      !referencedTask &&
-      host.createWorker &&
-      /^(?:新任务[：:]|new task:)/iu.test(command.message.text.trim())
-    )
-      return [workerPlan()];
-    const explicit = /^(?:任务|task)\s+(\S+)\s+([\s\S]+)$/iu.exec(command.message.text.trim());
+    if (!referencedTask && host.createWorker && independent) return [workerPlan()];
     if (explicit) {
       const target = tasks.find((task) => task.id === explicit[1]);
       if (!target) return [reply("该任务不属于此会话或已不可用，未发送指令。")];

@@ -273,3 +273,59 @@ it.each([false, true])(
     expect(host.readFollowup).toHaveBeenCalledTimes(followup ? 1 : 0);
   },
 );
+
+it("recovers a pending in-place request, waits for its exact result and freezes delivery retries", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "feishu-in-place-"));
+  roots.push(root);
+  const command: Extract<OrchestrationCommand, { type: "thread.turn.start" }> = {
+    type: "thread.turn.start",
+    commandId: CommandId.makeUnsafe("legacy-pending"),
+    threadId: ThreadId.makeUnsafe("legacy-chat"),
+    dispatchMode: "queue",
+    message: {
+      messageId: MessageId.makeUnsafe("input"),
+      role: "user",
+      text: "继续检查",
+      attachments: [],
+    },
+    runtimeMode: "approval-required",
+    interactionMode: "default",
+    createdAt: new Date().toISOString(),
+  };
+  const host = {
+    accept: vi.fn(async () => ({})),
+    allowed: () => true,
+    readThread: async () =>
+      ({
+        messages: [{ id: "unrelated", role: "assistant", text: "another turn" }],
+      }) as unknown as OrchestrationThread,
+    readDelivery: vi.fn(
+      async (): Promise<{ followup: boolean; inPlace?: boolean } | undefined> => undefined,
+    ),
+    readFollowup: vi.fn(async (): Promise<string | undefined> => undefined),
+    send: vi.fn(async () => ({ messageId: "result" })),
+  };
+  const original = new FeishuRouterDelivery(root, host);
+  await original.enqueue({ chatId: "chat", senderId: "owner", replyTo: "input", command });
+  original.stop();
+  const recovered = new FeishuRouterDelivery(root, host);
+  await recovered.flush();
+  expect(host.readFollowup).not.toHaveBeenCalled();
+  host.readDelivery.mockResolvedValue({ followup: false });
+  await recovered.flush();
+  expect(host.readFollowup).not.toHaveBeenCalled();
+  host.readDelivery.mockResolvedValue({ followup: false, inPlace: true });
+  await recovered.flush();
+  expect(host.readFollowup).toHaveBeenCalledExactlyOnceWith(command.threadId, command);
+  expect(host.send).not.toHaveBeenCalled();
+  host.readFollowup.mockResolvedValue("exact source result");
+  host.send.mockRejectedValueOnce(new Error("offline"));
+  await expect(recovered.flush()).rejects.toThrow("offline");
+  host.readFollowup.mockResolvedValue("later unrelated result");
+  const retried = new FeishuRouterDelivery(root, host);
+  await retried.flush();
+  expect(host.send).toHaveBeenLastCalledWith("chat", "exact source result", "input");
+  await new FeishuRouterDelivery(root, host).flush();
+  expect(host.send).toHaveBeenCalledTimes(2);
+  expect(await retried.resolveReference("chat", "owner", "result")).toBe(command.commandId);
+});

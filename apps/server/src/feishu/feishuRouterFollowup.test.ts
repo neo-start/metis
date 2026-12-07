@@ -87,3 +87,34 @@ it("routes bound follow-up results through presentation and propagates failure f
     "model unavailable",
   );
 });
+
+it("returns a settled source-thread result without Router presentation after upgrade", async () => {
+  const { command, worker, host } = fixture();
+  host.readThread.mockResolvedValue({ ...worker, creationSource: null, sourceThreadId: null });
+  const presentResult = vi.fn(async () => {
+    throw new Error("legacy provider cannot generate Router replies");
+  });
+  expect(await readFeishuFollowup("parent", command, { ...host, presentResult })).toBe(
+    "correct result",
+  );
+  expect(presentResult).not.toHaveBeenCalled();
+  expect(await readFeishuFollowup("unrelated", command, host)).toBeUndefined();
+});
+
+it.each(["missing-input", "running", "expired", "expired-after-barrier"])(
+  "does not deliver a source-thread result when %s",
+  async (condition) => {
+    const { command, worker, turn, host } = fixture();
+    if (condition === "missing-input")
+      host.readThread.mockResolvedValue({ ...worker, messages: worker.messages.slice(1) });
+    if (condition === "running") host.turns.mockResolvedValue([{ ...turn, state: "running" }]);
+    if (condition === "expired")
+      host.readThread.mockResolvedValue({ ...worker, sidechatExpiredAt: new Date().toISOString() });
+    if (condition === "expired-after-barrier")
+      host.readThread.mockResolvedValueOnce(worker).mockResolvedValueOnce({
+        ...worker,
+        sidechatExpiredAt: new Date().toISOString(),
+      });
+    expect(await readFeishuFollowup("parent", command, host)).toBeUndefined();
+  },
+);

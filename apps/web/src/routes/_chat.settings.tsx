@@ -1146,7 +1146,7 @@ function SettingsRouteView() {
       <SettingsSection title="Conversation">
         <SettingsRow
           title="Follow-up behavior"
-          description="Auto answers text questions and starts independent tasks so you can keep chatting. Attachments and permission requests use the regular task flow. Ctrl/Cmd+Enter queues one message in Auto, or switches Queue and Steer."
+          description="Auto keeps tasks and follow-ups in the current chat, queuing messages while it is busy. In the Metis controller, Auto can dispatch independent tasks. Ctrl/Cmd+Enter queues one message in Auto, or switches Queue and Steer."
           resetAction={
             settings.followUpBehavior !== defaults.followUpBehavior ? (
               <SettingResetButton

@@ -15,13 +15,14 @@ export async function readFeishuFollowup(
   },
 ): Promise<string | undefined> {
   const id = ThreadId.makeUnsafe(workerId);
+  const inPlace = id === command.threadId;
   const worker = await host.readThread(id);
   if (
     !worker ||
     worker.deletedAt ||
     worker.archivedAt ||
-    worker.creationSource !== "router" ||
-    worker.sourceThreadId !== command.threadId
+    worker.sidechatExpiredAt ||
+    (!inPlace && (worker.creationSource !== "router" || worker.sourceThreadId !== command.threadId))
   )
     return;
   const input = worker.messages.find((message) => message.id === command.message.messageId);
@@ -35,7 +36,7 @@ export async function readFeishuFollowup(
   if (turn.state === "completed" && !(await host.hasCompletedRun(id, turn.turnId))) return;
   // Re-read after the ingestion barrier: buffered final text may just have settled.
   const detail = await host.readThread(id);
-  if (!detail || detail.deletedAt || detail.archivedAt) return;
+  if (!detail || detail.deletedAt || detail.archivedAt || detail.sidechatExpiredAt) return;
   const answer = detail.messages.findLast(
     (message) =>
       message.role === "assistant" && message.turnId === turn.turnId && !message.streaming,
@@ -48,5 +49,7 @@ export async function readFeishuFollowup(
         ? (detail.session?.lastError ?? null)
         : null,
   };
-  return host.presentResult ? host.presentResult(result) : routerResultFallback(result);
+  // Same-thread execution already produced the user's answer. In particular, a
+  // legacy provider need not support the independent Router presentation model.
+  return !inPlace && host.presentResult ? host.presentResult(result) : routerResultFallback(result);
 }

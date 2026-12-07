@@ -54,6 +54,7 @@ import { resolveChatPromptCaptures } from "./resolveChatPromptCaptures";
 import { useChatTurnExecution } from "./useChatTurnExecution";
 import { useStore } from "../../store";
 import { getThreadFromState } from "../../threadDerivation";
+import { isMetisControllerProject } from "../../lib/metisController";
 
 export function useChatTurnSubmission({
   threadId,
@@ -613,10 +614,12 @@ export function useChatTurnSubmission({
       composerImagesForSend = captures.composerImagesForSend;
       if (hasPendingCacheReview()) return false;
 
-      // Explicit Queue/Steer retains its meaning. Ordinary Auto messages, including
-      // the first request, reach the Router without waiting in the browser queue.
+      // Auto dispatch belongs to the controller. Ordinary conversations execute
+      // in place and queue follow-ups while their current turn is running.
       const routeFollowUp =
         settings.followUpBehavior === "router" &&
+        activeProject !== undefined &&
+        isMetisControllerProject(activeProject) &&
         requestedDispatchMode === undefined &&
         queuedChatTurn === null &&
         composerImagesForSend.length === 0 &&

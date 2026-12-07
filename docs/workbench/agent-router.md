@@ -1,9 +1,18 @@
 # Agent Router
 
-Settings → Behavior → Follow-up behavior → **Auto** keeps ordinary conversation
-outside the provider worker loop. It is the default for new settings; saved
-Queue/Steer preferences remain intact. Enter and Send use Auto. Ctrl/Cmd+Enter
-explicitly queues, and existing Queue/Steer controls retain their behavior.
+Settings → Behavior → Follow-up behavior → **Auto** executes ordinary chat requests
+in the current conversation. This includes the first message and follow-ups after
+completion; messages sent during an active turn queue in that conversation. Auto
+remains the default, and saved Queue/Steer preferences remain intact.
+
+The Metis controller uses Auto to answer conversation and dispatch independent
+work. The web composer reuses the controller-project discriminator to select this
+path. The server independently verifies controller identity: ordinary Auto commands
+from older clients execute in place unless they explicitly request a new task or
+target an associated task. Tool use or investigation alone never requires a new
+conversation. In an ordinary web chat, an explicit request for separate work is
+handled by the conversation's provider through the existing task tools.
+Ctrl/Cmd+Enter explicitly queues; Queue/Steer retain their existing controls.
 
 ## Admission and independent work
 
@@ -14,7 +23,7 @@ state on this acknowledgement, without waiting for a provider turn to start.
 Generation, worktree creation, and execution happen after acknowledgement.
 Legacy receipts and ordinary execution retain the existing frontend lifecycle.
 
-Router handles the first plain Auto message as well as follow-ups:
+In controller conversations, Router handles the first plain Auto message as well as follow-ups:
 
 - Self-contained conversation is answered through isolated text generation without
   acquiring the worker's turn lock or starting a console provider turn.
@@ -40,7 +49,7 @@ Router handles the first plain Auto message as well as follow-ups:
   that conversation without starting another console turn. Router receives the exact
   run's final answer and generates the result report, preserving evidence and limitations.
 
-The user-facing flow has two cases. Simple questions receive a complete Router answer
+The controller flow has two cases. Simple questions receive a complete Router answer
 and create no worker or later completion report. Work requests receive one brief,
 request-specific acknowledgement, followed by a substantive report after the worker
 finishes. That report preserves the result, supporting details, verification and known
@@ -53,7 +62,7 @@ configuration or observed behavior require investigation unless supplied evidenc
 them; earlier assistant claims alone are not verification. These are generation instructions,
 not a guarantee of conversational quality from every model response.
 
-Every eligible plain Auto message passes through the isolated Router model before
+Every eligible controller Auto message passes through the isolated Router model before
 publishing its conversational reply. Explicit `新任务：…`, quoted/task-ID follow-ups,
 recognized progress/cancel commands and long inputs may have a server-selected action,
 but Router still writes their acknowledgement from the request and validated facts.
@@ -120,7 +129,7 @@ no-generation shortcut implementation and do not validate the current behavior.
 
 ## Ordering, persistence and recovery
 
-Ordinary requests are classified concurrently so slow generation cannot hold later
+Controller requests are classified concurrently so slow generation cannot hold later
 chat replies. Task-changing effects retain a per-conversation arrival-order lane,
 which ends at worker dispatch, never at worker completion. Status
 and exact cancellation (including task-ID forms) bypass it. The composer remains
@@ -154,9 +163,11 @@ than becoming false user-facing failures.
 
 Attachments, skill/plugin mentions, review requests, plan implementation, async
 input responses and computer-control requests retain the ordinary execution path.
-The independent-worker path currently applies to eligible plain local web/desktop
-Auto messages and authorized plain Feishu private-chat messages. Feishu slash
-commands and attachments keep their existing handlers. Paired-device, automation
+The automatic independent-worker path applies to eligible plain web/desktop
+controller Auto messages and authorized Feishu controller messages. Ordinary
+conversations execute in place; explicit new-task/target commands from older Auto
+clients retain their scoped Router handling. Feishu chat-target mode, slash
+commands and attachments keep their existing provider execution handlers. Paired-device, automation
 and agent-tool entrypoints retain their existing dispatch semantics. Explicit
 Queue/Steer bypasses Auto. Greetings and status during pending classification/creation
 also call the Router; independent generation does not wait on the worker's turn lock.
@@ -169,6 +180,10 @@ provider output settles. Results are frozen before transport retry; later worker
 turns cannot replace them. Recovery preserves the original
 thread across controller resets and rechecks the sender allowlist. Confirmed sends
 are deduplicated; a lost remote send acknowledgement may cause a duplicate reply.
+Pending legacy chat-target deliveries that resume in place wait for the exact
+original input to finish, then deliver its provider answer without a synthetic
+Router acknowledgement. The durable receipt exposes this path only after source
+execution has been accepted; an unexecuted plan cannot hide a dispatch failure.
 
 Native steering now persists the provider-acknowledged turn on the user message,
 using the existing bind-turn command after successful delivery. It retains
@@ -203,14 +218,16 @@ ownership, durable exact-request replay and conflicting settings.
 `completionDelivery.test.ts` uses SQLite outbox persistence to verify passive Router
 result delivery and replay after lost acknowledgement. Contract codec tests cover
 `routed: true` and legacy receipts. Existing task-control/provider tests cover strict
-turn fences and creation compensation.
+turn fences and creation compensation. Regression cases also cover ordinary first
+messages, busy and settled follow-ups, and explicit independent-task dispatch.
 
-The frontend browser harness uses isolated Chromium with a mocked websocket server
-to cover first-message and busy-thread Auto, rapid sends, rejected/retried admission,
+The existing frontend browser harness uses isolated Chromium with a mocked websocket server
+for controller Auto behavior, rapid sends, rejected/retried admission,
 legacy ACK fallback, explicit Queue/Steer, and task-link navigation. These tests do
 not establish live provider latency, live provider end-to-end execution, production
-restart behavior or packaged platform behavior. No running user instance is changed
-by this implementation or its verification.
+restart behavior or packaged platform behavior. Its existing Router cases now use controller-project fixtures; the harness has
+not been run for this change. Frontend verification
+is limited to formatting, lint, typecheck and build.
 
 Feishu bridge tests cover concurrent status during blocked classification, greetings,
 redelivery after controller reset, durable transport retry and allowlist revocation.

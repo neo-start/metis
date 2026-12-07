@@ -106,6 +106,7 @@ async function fixture(active = true) {
     return { route: "reply", reply: "Router 生成：" + (context.facts?.observed ?? input.message) };
   });
   const host: AgentRouterHost = {
+    isController: async () => true,
     readThread,
     dispatch,
     generationCwd: root,
@@ -451,6 +452,142 @@ async function workerFixture() {
   cleanups.push(async () => inbox.stop());
   return { ...f, ids, inbox };
 }
+
+describe("ordinary Auto conversations", () => {
+  it("does not bind in-place delivery before a source dispatch succeeds", async () => {
+    const f = await workerFixture();
+    f.host.isController = async () => false;
+    const input = f.command("继续检查", "rejected-in-place");
+    const originalDispatch = f.host.dispatch;
+    f.host.dispatch = async (command) => {
+      if (command.type === "thread.turn.start") {
+        expect(await f.router.readDelivery(input)).toEqual({
+          workerId: undefined,
+          followup: false,
+        });
+        throw new Error("source dispatch rejected");
+      }
+      return originalDispatch(command);
+    };
+    await expect(f.router.dispatch(input, f.host)).rejects.toThrow("source dispatch rejected");
+    expect(await f.router.readDelivery(input)).toEqual({
+      workerId: undefined,
+      followup: false,
+    });
+  });
+
+  it.each([false, true])(
+    "keeps requests in their source thread when active is %s, without Router generation",
+    async (active) => {
+      const f = await fixture(active);
+      const createWorker = vi.fn(async () => ThreadId.makeUnsafe("unexpected-worker"));
+      const host = { ...f.host, isController: async () => false, createWorker };
+      f.generate.mockRejectedValue(new Error("classifier unavailable"));
+      f.presentation.mockRejectedValue(new Error("presentation unavailable"));
+      const input = f.command(active ? "按刚才的建议继续修改" : "检查每次新建会话的原因");
+      await f.router.dispatch(input, host);
+      const thread = await f.readThread();
+      expect(thread.messages).toHaveLength(1);
+      expect(thread.messages[0]).toMatchObject({
+        id: input.message.messageId,
+        text: input.message.text,
+        dispatchMode: "queue",
+      });
+      expect(createWorker).not.toHaveBeenCalled();
+      expect(f.generate).not.toHaveBeenCalled();
+      expect(f.presentation).not.toHaveBeenCalled();
+    },
+  );
+
+  it("defaults to the source conversation when controller authority is unavailable", async () => {
+    const f = await fixture(false);
+    const { isController: _authority, ...host } = f.host;
+    await f.router.dispatch(f.command("你好"), host);
+    expect((await f.readThread()).messages.map((message) => message.role)).toEqual(["user"]);
+    expect(f.generate).not.toHaveBeenCalled();
+    expect(f.presentation).not.toHaveBeenCalled();
+  });
+
+  it("preserves model and execution settings on an ordinary request", async () => {
+    const f = await workerFixture();
+    f.host.isController = async () => false;
+    const dispatch = vi.spyOn(f.host, "dispatch");
+    const input = {
+      ...f.command("现在再看看"),
+      modelSelection: { provider: "codex" as const, model: "another-model" },
+      runtimeMode: "full-access" as const,
+      providerOptions: { codex: { runtimeHost: "backend" as const } },
+    };
+    await f.router.dispatch(input, f.host);
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({ ...input, routingMode: undefined });
+    expect(f.ids).toEqual([]);
+  });
+
+  it("keeps follow-ups in the source even when it has previously dispatched workers", async () => {
+    const f = await workerFixture();
+    f.host.isController = async () => false;
+    await f.router.dispatch(f.command("新任务：检查另一个项目", "independent"), f.host);
+    expect(f.ids).toHaveLength(1);
+    const workerBefore = await f.readThread(f.ids[0]!);
+    f.presentation.mockClear();
+    await f.router.dispatch(f.command("继续修改当前会话的问题", "followup"), f.host);
+    expect(f.ids).toHaveLength(1);
+    expect((await f.readThread()).messages.at(-1)?.text).toBe("继续修改当前会话的问题");
+    expect((await f.readThread(f.ids[0]!)).messages).toEqual(workerBefore.messages);
+    expect(f.generate).not.toHaveBeenCalled();
+    expect(f.presentation).not.toHaveBeenCalled();
+  });
+
+  it("allows explicit continuation of a settled source conversation", async () => {
+    const f = await workerFixture();
+    f.host.isController = async () => false;
+    const dispatch = vi.spyOn(f.host, "dispatch");
+    await f.router.dispatch(f.command(`任务 ${f.threadId} 继续检查`), f.host);
+    expect(
+      dispatch.mock.calls.some(
+        ([command]) => command.type === "thread.turn.start" && command.threadId === f.threadId,
+      ),
+    ).toBe(true);
+    expect(f.ids).toEqual([]);
+    expect(f.generate).not.toHaveBeenCalled();
+  });
+
+  it("dispatches a durably accepted ordinary input once without duplicating its user message", async () => {
+    const f = await workerFixture();
+    f.host.isController = async () => false;
+    const input = f.command("检查代码并修复问题", "in-place");
+    const dispatch = vi.spyOn(f.host, "dispatch");
+    await f.inbox.accept(input);
+    await vi.waitFor(async () => {
+      const receipts = path.join(f.root, "receipts");
+      const [file] = await readdir(receipts);
+      expect(file).toBeDefined();
+      expect(
+        JSON.parse(await readFile(path.join(receipts, file!), "utf8")).resultSequence,
+      ).toBeDefined();
+      expect(await new AgentRouter(receipts).readDelivery(input)).toEqual({
+        workerId: undefined,
+        followup: false,
+        inPlace: true,
+      });
+    });
+    await f.inbox.accept(input);
+    await f.inbox.recover();
+    expect(
+      dispatch.mock.calls.filter(([command]) => command.type === "thread.turn.start"),
+    ).toHaveLength(1);
+    expect((await f.readThread()).messages[0]).toMatchObject({
+      source: "native",
+      dispatchMode: "queue",
+    });
+    expect((await f.readThread()).messages.map((message) => message.id)).toEqual([
+      input.message.messageId,
+    ]);
+    expect(f.ids).toEqual([]);
+    expect(f.generate).not.toHaveBeenCalled();
+    expect(f.presentation).not.toHaveBeenCalled();
+  });
+});
 
 describe("durable Router workers", () => {
   it("binds an immediate supplement to a pending creation without creating another worker", async () => {

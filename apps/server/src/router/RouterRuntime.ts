@@ -34,6 +34,7 @@ export const makeRouterRuntime = Effect.gen(function* () {
           signal: routerAbort.signal,
         }),
       ),
+    isController: async (threadId: ThreadId) => (await controller?.isController(threadId)) ?? false,
     listActiveThreads: async (threadId: ThreadId) => {
       if (!controller || !(await controller.isController(threadId))) return null;
       return (
