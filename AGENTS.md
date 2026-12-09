@@ -20,6 +20,12 @@ Synara is a multi-provider coding-agent workspace with web, server, CLI, and des
 - Feature and settings labels, routes, enums, and theme values must come from their owning source of truth. Search and navigation must use those definitions and resource titles, not maintain parallel multilingual alias tables.
 - Define new values once in the appropriate owning source, then reference them. Moving duplicated literals into local named constants, arrays, or maps does not satisfy this rule.
 
+## Reviewing changed files in Metis
+
+- List every file in the requested comparison once, grouped by module, with a clickable file name. For a whole ticket, compare its starting revision with its final state across all commits. For a business-code-only list, include runtime configuration and tool schemas, and omit tests, fixtures, documentation, display-only copy, translations, generated files and benchmark tooling.
+- Each link should open the full source in the right sidebar with unchanged lines visible and additions, modifications and deletions marked in place. Use the native **Source** view for reading and **Diff** to inspect replaced or deleted text. List a renamed file once with both paths. For a deleted file, link its complete previous version and its deletion diff.
+- When a clean checkout has no working-tree markers for the requested range, link to an isolated local review copy with that baseline and the final source. Preserve the development checkout. Verify each linked file against the version under review (the baseline for deleted files) and its markers against the requested Git diff.
+
 ## Contracts and ownership
 
 - Keep cross-process schemas in `packages/contracts`; do not introduce runtime orchestration there. Shared runtime utilities belong in `packages/shared` with explicit subpath exports, not a barrel index.
