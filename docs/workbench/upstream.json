@@ -377,5 +377,18 @@
       "apps/web/src/components/chat/AssistantCitationSource.tsx"
     ],
     "changes": "Share the transcript find controls, literal matcher and navigation with focused file previews. Paint file ranges through CSS Custom Highlight while preserving syntax tokens and selection."
+  },
+  "dockExplorerTreeWidth": {
+    "reviewedSynaraCommit": "ec3b1f6ef9c2f656f26dd9711339fe1265d8cb5c",
+    "reviewedT3Commit": "f5ef0ddb90a8c36584e181b1913e7b8a5df30ffc",
+    "synaraSources": [
+      "apps/web/src/components/chat/DockExplorerPane.tsx",
+      "apps/web/src/components/EditorWorkspaceView.tsx"
+    ],
+    "t3Sources": [
+      "apps/web/src/hooks/useResizeDrag.ts",
+      "apps/web/src/components/preview/RightPanelResizeHandle.tsx"
+    ],
+    "changes": "Adapt T3 pointer capture and the divider hit area for the right edge of the file tree. Use the editor's keyboard controls and double-click reset, and constrain the saved tree width to the space available in the dock."
   }
 }

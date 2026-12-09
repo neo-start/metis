@@ -666,6 +666,7 @@ export function WorkspaceSearchSidebar(props: {
 // full file tree while empty and switches to fuzzy file-name results as soon as
 // the user types — no separate Files/Search activity rail needed.
 export function WorkspaceExplorerSidebar(props: {
+  id?: string;
   workspaceRoot: string | null;
   selectedFilePath: string | null;
   expandedDirectories: ReadonlySet<string>;
@@ -684,6 +685,7 @@ export function WorkspaceExplorerSidebar(props: {
 
   return (
     <aside
+      id={props.id}
       className={props.containerClassName ?? EXPLORER_SIDEBAR_CONTAINER_CLASS}
       onKeyDown={handleListKeyDown}
     >

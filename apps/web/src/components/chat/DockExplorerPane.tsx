@@ -5,13 +5,16 @@
 // Layer: Chat right-dock UI
 // Exports: DockExplorerPane
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import type { ThreadId } from "@synara/contracts";
 import { isNormalizedWindowsAbsolutePath, joinWorkspaceRelativePath } from "@synara/shared/path";
 import { useQueryClient } from "@tanstack/react-query";
+import * as Schema from "effect/Schema";
 
 import { directoryChain, useExplorerRevealRequestStore } from "~/explorerRevealRequestStore";
+import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { useResizeDrag } from "~/hooks/useResizeDrag";
 import type { ChatFileReference } from "~/lib/chatReferences";
 import type { FileCommentSelection } from "~/lib/fileComments";
 import { projectListDirectoriesQueryOptions } from "~/lib/projectReactQuery";
@@ -20,12 +23,24 @@ import { WorkspaceFilePreview } from "../WorkspaceFilePreview";
 import { PanelStateMessage } from "./PanelStateMessage";
 import { WorkspaceExplorerSidebar } from "./workspaceExplorer";
 
-// The dock lays out as a fixed horizontal row, so the shared sidebar takes a
-// full-height fixed-width column (the editor's responsive default would collapse
-// to a stacked block here). With the activity rail gone, the search box sits at
-// the top of this column and the freed width goes to the file viewer.
+const DEFAULT_TREE_WIDTH = 240;
+const MIN_TREE_WIDTH = 128;
+const MIN_PREVIEW_WIDTH = 240;
+const KEYBOARD_RESIZE_STEP = 24;
 const DOCK_EXPLORER_SIDEBAR_CLASS =
-  "flex h-full min-h-0 w-60 shrink-0 flex-col border-r border-border/65 bg-[var(--color-background-surface)]";
+  "flex h-full min-h-0 min-w-0 flex-col bg-[var(--color-background-surface)]";
+
+function fileTreeBounds(dockWidth: number) {
+  // On narrow docks both columns yield, with at least half available for the preview.
+  return {
+    min: Math.min(MIN_TREE_WIDTH, Math.floor(dockWidth / 3)),
+    max: dockWidth - Math.min(MIN_PREVIEW_WIDTH, Math.ceil(dockWidth / 2)),
+  };
+}
+
+function clampTreeWidth(width: number, bounds: ReturnType<typeof fileTreeBounds>) {
+  return Math.max(bounds.min, Math.min(bounds.max, Math.round(width)));
+}
 
 export const DockExplorerPane = function DockExplorerPane(props: {
   threadId?: ThreadId;
@@ -45,6 +60,58 @@ export const DockExplorerPane = function DockExplorerPane(props: {
   );
   const [searchQuery, setSearchQuery] = useState("");
   const scopedPreview = props.previewWorkspaceRoot !== undefined;
+  const treeId = useId();
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [dockWidth, setDockWidth] = useState(DEFAULT_TREE_WIDTH + MIN_PREVIEW_WIDTH);
+  const [preferredWidth, setPreferredWidth] = useLocalStorage(
+    "synara.dock.explorerTreeWidth",
+    DEFAULT_TREE_WIDTH,
+    Schema.Finite,
+  );
+  const [dragWidth, setDragWidth] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    if (!row || !props.isVisible) return;
+    const measure = () => setDockWidth(row.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [props.isVisible]);
+
+  const bounds = fileTreeBounds(dockWidth);
+  const treeWidth = clampTreeWidth(dragWidth ?? preferredWidth, bounds);
+  const resize = useResizeDrag<HTMLDivElement>(
+    () => ({
+      width: treeWidth,
+      resize(width) {
+        const next = clampTreeWidth(
+          width,
+          fileTreeBounds(rowRef.current?.clientWidth ?? dockWidth),
+        );
+        setDragWidth(next);
+        return next;
+      },
+      finish(width, moved) {
+        if (moved) setPreferredWidth(width);
+      },
+      cleanup: () => setDragWidth(null),
+    }),
+    props.isVisible,
+  );
+  const handleResizeKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const widths: Record<string, number> = {
+      ArrowLeft: treeWidth - KEYBOARD_RESIZE_STEP,
+      ArrowRight: treeWidth + KEYBOARD_RESIZE_STEP,
+      Home: bounds.min,
+      End: bounds.max,
+    };
+    const width = widths[event.key];
+    if (typeof width !== "number") return;
+    event.preventDefault();
+    event.stopPropagation();
+    setPreferredWidth(clampTreeWidth(width, bounds));
+  };
 
   // Reveal requests (e.g. picking a folder in the Cmd+P palette) expand the
   // full ancestor chain and clear any name filter so the tree is what shows.
@@ -120,8 +187,13 @@ export const DockExplorerPane = function DockExplorerPane(props: {
   };
 
   return (
-    <div className="flex h-full min-h-0 w-full">
+    <div
+      ref={rowRef}
+      className="grid h-full min-h-0 w-full min-w-0 grid-rows-[minmax(0,1fr)]"
+      style={{ gridTemplateColumns: `${treeWidth}px 0 minmax(0, 1fr)` }}
+    >
       <WorkspaceExplorerSidebar
+        id={treeId}
         workspaceRoot={props.workspaceRoot}
         selectedFilePath={selectedFilePath}
         expandedDirectories={expandedDirectories}
@@ -132,6 +204,25 @@ export const DockExplorerPane = function DockExplorerPane(props: {
         onToggleDirectory={handleToggleDirectory}
         onReferenceInChat={props.onReferenceInChat}
       />
+      <div
+        role="separator"
+        aria-label="Resize file tree"
+        aria-controls={treeId}
+        aria-orientation="vertical"
+        aria-valuemin={bounds.min}
+        aria-valuemax={bounds.max}
+        aria-valuenow={treeWidth}
+        tabIndex={0}
+        className="group relative z-10 w-2 -translate-x-1/2 cursor-col-resize touch-none select-none outline-none"
+        {...resize}
+        onDoubleClick={() => setPreferredWidth(DEFAULT_TREE_WIDTH)}
+        onKeyDown={handleResizeKey}
+      >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border/65 transition-colors duration-150 group-hover:bg-[var(--color-text-accent)] group-focus-visible:bg-[var(--color-text-accent)] group-active:bg-[var(--color-text-accent)] motion-reduce:transition-none"
+        />
+      </div>
       <div className="flex min-h-0 min-w-0 flex-1">
         <WorkspaceFilePreview
           workspaceRoot={
