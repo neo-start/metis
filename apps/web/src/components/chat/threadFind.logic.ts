@@ -61,7 +61,10 @@ export function collectCaseInsensitiveSubstringRanges(
   text: string,
   query: string,
 ): ThreadFindRange[] {
-  const needle = normalizeFindQuery(query);
+  return collectLiteralSubstringRanges(text, normalizeFindQuery(query));
+}
+
+export function collectLiteralSubstringRanges(text: string, needle: string): ThreadFindRange[] {
   if (needle.length === 0 || text.length === 0) {
     return [];
   }

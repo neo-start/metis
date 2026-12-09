@@ -1151,6 +1151,12 @@ label:has(> select#reasoning-effort) select {
   font-family: inherit !important;
 }
 
+/* Each captured divider owns its marker, even across concurrent touch drags. */
+body:has([data-column-resizing]) {
+  cursor: col-resize;
+  user-select: none;
+}
+
 .editor-file-editor {
   min-height: 0;
   flex: 1;

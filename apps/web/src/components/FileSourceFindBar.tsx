@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 
-import { watchFileSourceMatches } from "~/lib/fileSourceFind";
+import { watchFileSourceMatches, type FileFindMatch } from "~/lib/fileSourceFind";
 import { FindBar } from "./chat/FindBar";
 import { stepThreadFindIndex } from "./chat/threadFind.logic";
 
 export function FileSourceFindBar(props: {
   initialQuery: string;
   inputRef: RefObject<HTMLInputElement | null>;
-  scrollRef: RefObject<HTMLDivElement | null>;
-  onClose: () => void;
+  viewport: HTMLDivElement | null;
+  partial: boolean;
+  onClose: (match: FileFindMatch | null) => void;
 }) {
-  const { inputRef, scrollRef } = props;
+  const { inputRef, viewport } = props;
   const [query, setQuery] = useState(props.initialQuery);
   const [results, setResults] = useState({ count: 0, index: -1 });
   const matches = useRef<ReturnType<typeof watchFileSourceMatches> | null>(null);
@@ -21,8 +22,11 @@ export function FileSourceFindBar(props: {
   }, [inputRef]);
 
   useEffect(() => {
-    if (!scrollRef.current) return;
-    const search = watchFileSourceMatches(scrollRef.current, query, (count, index) => {
+    if (!viewport) {
+      setResults({ count: 0, index: -1 });
+      return;
+    }
+    const search = watchFileSourceMatches(viewport, query, (count, index) => {
       setResults({ count, index });
     });
     matches.current = search;
@@ -30,7 +34,7 @@ export function FileSourceFindBar(props: {
       search.dispose();
       matches.current = null;
     };
-  }, [query, scrollRef]);
+  }, [query, viewport]);
 
   return (
     <div className="flex shrink-0 justify-end px-2 py-1">
@@ -44,7 +48,8 @@ export function FileSourceFindBar(props: {
         onStep={(direction) =>
           matches.current?.select(stepThreadFindIndex(results.count, results.index, direction))
         }
-        onClose={props.onClose}
+        partial={props.partial}
+        onClose={() => props.onClose(matches.current?.activeMatch() ?? null)}
       />
     </div>
   );

@@ -93,7 +93,7 @@ export const DockExplorerPane = function DockExplorerPane(props: {
         return next;
       },
       finish(width, moved) {
-        if (moved) setPreferredWidth(width);
+        if (moved && width !== treeWidth) setPreferredWidth(width);
       },
       cleanup: () => setDragWidth(null),
     }),
@@ -110,7 +110,8 @@ export const DockExplorerPane = function DockExplorerPane(props: {
     if (typeof width !== "number") return;
     event.preventDefault();
     event.stopPropagation();
-    setPreferredWidth(clampTreeWidth(width, bounds));
+    const next = clampTreeWidth(width, bounds);
+    if (next !== treeWidth) setPreferredWidth(next);
   };
 
   // Reveal requests (e.g. picking a folder in the Cmd+P palette) expand the

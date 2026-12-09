@@ -193,7 +193,7 @@ function CollapsingPathBreadcrumb(props: {
     <nav
       ref={navRef}
       aria-label="File path"
-      className="relative flex min-w-0 flex-1 items-center overflow-hidden text-ui leading-none"
+      className="relative flex min-w-0 flex-1 items-center overflow-hidden @max-xs/header-actions:basis-1/2 text-ui leading-none"
     >
       {/* Hidden mirror of the full breadcrumb at natural width, measured to
           decide how many directories fit. Absolutely positioned so it never
@@ -333,7 +333,7 @@ export const WorkspaceFilePreviewHeader = function WorkspaceFilePreviewHeader(
   return (
     <div
       className={cn(
-        "@container/header-actions flex h-10 w-full shrink-0 items-center gap-2 px-3",
+        "@container/header-actions flex min-h-10 w-full shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1",
         CHAT_SURFACE_HEADER_DIVIDER_CLASS_NAME,
       )}
     >
@@ -363,7 +363,7 @@ export const WorkspaceFilePreviewHeader = function WorkspaceFilePreviewHeader(
           {props.saveState}
         </span>
       ) : null}
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex max-w-full flex-wrap items-center justify-end gap-1.5 @max-xs/header-actions:w-full">
         {props.onSave ? (
           <button
             type="button"

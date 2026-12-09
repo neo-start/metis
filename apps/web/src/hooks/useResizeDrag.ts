@@ -21,8 +21,6 @@ export function useResizeDrag<T extends HTMLElement>(
     width: number;
     moved: boolean;
     frame: number | null;
-    previousCursor: string;
-    previousUserSelect: string;
   } | null>(null);
 
   const flush = useCallback(() => {
@@ -34,7 +32,7 @@ export function useResizeDrag<T extends HTMLElement>(
   }, []);
 
   const finish = useCallback(
-    (commit = true) => {
+    (commit: boolean) => {
       const active = drag.current;
       if (!active) return;
       if (active.frame !== null) cancelAnimationFrame(active.frame);
@@ -48,8 +46,7 @@ export function useResizeDrag<T extends HTMLElement>(
       } catch {
         // Capture may already have been released by the browser.
       }
-      document.body.style.cursor = active.previousCursor;
-      document.body.style.userSelect = active.previousUserSelect;
+      delete active.target.dataset.columnResizing;
       active.session.cleanup?.();
       if (commit) active.session.finish(active.width, active.moved);
     },
@@ -65,7 +62,7 @@ export function useResizeDrag<T extends HTMLElement>(
   }, [finish, resetKey]);
 
   useEffect(() => {
-    const onBlur = () => finish();
+    const onBlur = () => finish(false);
     window.addEventListener("blur", onBlur);
     return () => {
       window.removeEventListener("blur", onBlur);
@@ -73,12 +70,12 @@ export function useResizeDrag<T extends HTMLElement>(
     };
   }, [finish]);
 
-  const end = (event: PointerEvent<T>, usePosition: boolean) => {
+  const end = (event: PointerEvent<T>, commit: boolean) => {
     const active = drag.current;
     if (!active || active.pointerId !== event.pointerId) return;
     event.preventDefault();
-    if (usePosition) active.pendingX = event.clientX;
-    finish();
+    if (commit) active.pendingX = event.clientX;
+    finish(commit);
   };
 
   return {
@@ -103,11 +100,9 @@ export function useResizeDrag<T extends HTMLElement>(
         width: session.width,
         moved: false,
         frame: null,
-        previousCursor: document.body.style.cursor,
-        previousUserSelect: document.body.style.userSelect,
       };
-      document.body.style.cursor = "col-resize";
-      document.body.style.userSelect = "none";
+      event.currentTarget.dataset.columnResizing = "";
+      event.currentTarget.focus({ preventScroll: true });
     },
     onPointerMove(event: PointerEvent<T>) {
       const active = drag.current;

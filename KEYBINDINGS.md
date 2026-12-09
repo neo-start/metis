@@ -61,7 +61,7 @@ Invalid rules are ignored. Invalid config files are ignored. Warnings are logged
 - `diff.change.next`: scroll the diff panel to the next changed file (only while the diff panel is open)
 - `diff.change.previous`: scroll the diff panel to the previous changed file (only while the diff panel is open)
 - `composer.focus.toggle`: focus or blur the chat prompt composer
-- `chat.find` (default `mod+f`): search the focused file preview’s source or the chat transcript. The magnifier in a file header also opens file search. Enter and Shift+Enter navigate matches, and Escape closes the search.
+- `chat.find` (default `mod+f`): search the focused file preview’s source or the chat transcript. The magnifier in a file header also opens file search. Enter and Shift+Enter navigate matches, and Escape closes the search. In editable files, closing returns focus to the editor and selects the current match. File search preserves spaces and searches the loaded portion of a truncated file.
 - `thread.copyId`: copy the active thread's ID to the clipboard
 - `editor.openFavorite`: open current project/worktree in the last-used editor
 - `editor.file.save`: write the focused file editor's unsaved changes back to disk (editor view file and diff editors)

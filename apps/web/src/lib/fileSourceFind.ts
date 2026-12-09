@@ -1,12 +1,19 @@
-import { collectCaseInsensitiveSubstringRanges } from "../components/chat/threadFind.logic";
+import { collectLiteralSubstringRanges } from "../components/chat/threadFind.logic";
 import { findLastIndexAtOrBelow } from "./diffScrollSurface";
 
 // Keep the complete result count even for dense, megabyte-sized plain-text previews.
 // Only the passive paint window is bounded. Navigation can activate every match.
 const PASSIVE_HIGHLIGHT_LIMIT = 2_000;
 
+export interface FileFindMatch {
+  startOffset: number;
+  endOffset: number;
+  top: number;
+  left: number;
+}
+
 function indexSource(pre: HTMLPreElement, query: string) {
-  const matches = collectCaseInsensitiveSubstringRanges(pre.textContent ?? "", query);
+  const matches = collectLiteralSubstringRanges(pre.textContent ?? "", query);
   const nodes: { node: Text; start: number }[] = [];
   const walker = pre.ownerDocument.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
   let offset = 0;
@@ -18,16 +25,17 @@ function indexSource(pre: HTMLPreElement, query: string) {
   }
   const nodeAt = (position: number) =>
     nodes[findLastIndexAtOrBelow(nodes.length, position, (index) => nodes[index]!.start)]!;
-  const rangeAt = (index: number): Range => {
-    const match = matches[index]!;
-    const start = nodeAt(match.startOffset);
-    const end = nodeAt(match.endOffset - 1);
+  const rangeAt = (index: number, lastIndex = index): Range => {
+    const { startOffset } = matches[index]!;
+    const { endOffset } = matches[lastIndex]!;
+    const start = nodeAt(startOffset);
+    const end = nodeAt(endOffset - 1);
     const range = pre.ownerDocument.createRange();
-    range.setStart(start.node, match.startOffset - start.start);
-    range.setEnd(end.node, match.endOffset - end.start);
+    range.setStart(start.node, startOffset - start.start);
+    range.setEnd(end.node, endOffset - end.start);
     return range;
   };
-  return { count: matches.length, rangeAt };
+  return { matches, count: matches.length, rangeAt };
 }
 
 // Split panes share one CSS highlight registry. Each search releases only its own ranges.
@@ -60,30 +68,39 @@ export function watchFileSourceMatches(
   let body: HTMLPreElement | null = null;
   let source: ReturnType<typeof indexSource> | null = null;
   let activeIndex = -1;
-  let paintedFrom = -1;
   let frame = 0;
 
   function paintVisibleHits() {
     if (!source) return;
     const { count, rangeAt } = source;
-    const top = viewport.getBoundingClientRect().top;
-    const first =
-      count <= PASSIVE_HIGHLIGHT_LIMIT
-        ? 0
-        : Math.min(
-            count - PASSIVE_HIGHLIGHT_LIMIT,
-            1 +
-              findLastIndexAtOrBelow(
-                count,
-                top,
-                (index) => rangeAt(index).getBoundingClientRect().bottom,
-              ),
-          );
-    if (first === paintedFrom) return;
-    paintedFrom = first;
-    const ranges = Array.from({ length: Math.min(count, PASSIVE_HIGHLIGHT_LIMIT) }, (_, n) =>
-      rangeAt(first + n),
-    );
+    if (count <= PASSIVE_HIGHLIGHT_LIMIT) {
+      paintHits(Array.from({ length: count }, (_, index) => rangeAt(index)));
+      return;
+    }
+
+    const box = viewport.getBoundingClientRect();
+    const rectAt = (index: number) => rangeAt(index).getBoundingClientRect();
+    const first = 1 + findLastIndexAtOrBelow(count, box.top, (index) => rectAt(index).bottom);
+    const end = 1 + findLastIndexAtOrBelow(count, box.bottom, (index) => rectAt(index).top);
+    const ranges: Range[] = [];
+    // Subdivide dense visible lines by their rendered bounds. Logical offsets
+    // in bidirectional source do not necessarily increase from left to right.
+    function paintSpan(from: number, to: number) {
+      if (from >= to || ranges.length >= PASSIVE_HIGHLIGHT_LIMIT) return;
+      if (end - first > PASSIVE_HIGHLIGHT_LIMIT) {
+        const bounds = rangeAt(from, to - 1).getBoundingClientRect();
+        if (bounds.right < box.left || bounds.left > box.right) return;
+        if (to - from > 1 && (bounds.left < box.left || bounds.right > box.right)) {
+          const middle = from + Math.floor((to - from) / 2);
+          paintSpan(from, middle);
+          paintSpan(middle, to);
+          return;
+        }
+      }
+      const limit = Math.min(to, from + PASSIVE_HIGHLIGHT_LIMIT - ranges.length);
+      for (let index = from; index < limit; index++) ranges.push(rangeAt(index));
+    }
+    paintSpan(first, end);
     paintHits(ranges);
   }
 
@@ -116,8 +133,7 @@ export function watchFileSourceMatches(
     if (records && next === body && !records.some((record) => body?.contains(record.target)))
       return;
     body = next;
-    source = body && query.trim() ? indexSource(body, query) : null;
-    paintedFrom = -1;
+    source = body && query ? indexSource(body, query) : null;
     if (!source) paintHits([]);
     select(activeIndex);
     paintVisibleHits();
@@ -136,11 +152,24 @@ export function watchFileSourceMatches(
   // Suspense replaces the plain pre with Shiki after the highlighter loads.
   const observer = new MutationObserver(reindex);
   observer.observe(viewport, { childList: true, subtree: true, characterData: true });
+  const resizeObserver = new ResizeObserver(schedulePaint);
+  resizeObserver.observe(viewport);
   viewport.addEventListener("scroll", schedulePaint, { passive: true });
   return {
     select,
+    activeMatch(): FileFindMatch | null {
+      if (!source || activeIndex < 0) return null;
+      const hit = source.rangeAt(activeIndex).getBoundingClientRect();
+      const box = viewport.getBoundingClientRect();
+      return {
+        ...source.matches[activeIndex]!,
+        top: hit.top - box.top + viewport.scrollTop,
+        left: hit.left - box.left + viewport.scrollLeft,
+      };
+    },
     dispose() {
       observer.disconnect();
+      resizeObserver.disconnect();
       viewport.removeEventListener("scroll", schedulePaint);
       cancelAnimationFrame(frame);
       paintHits([]);

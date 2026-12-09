@@ -14,6 +14,7 @@ interface FindBarProps {
   matchCount: number;
   activeIndex: number;
   hasQuery?: boolean;
+  partial?: boolean;
   onStep: (direction: "previous" | "next") => void;
   onClose: () => void;
 }
@@ -28,18 +29,19 @@ export function FindBar({
   onQueryChange,
   matchCount,
   activeIndex,
-  hasQuery = query.trim().length > 0,
+  hasQuery = (scope === "file" ? query : query.trim()).length > 0,
+  partial = false,
   onStep,
   onClose,
 }: FindBarProps) {
-  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
       onClose();
       return;
     }
-    if (event.key === "Enter") {
+    if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
       event.preventDefault();
       event.stopPropagation();
       onStep(event.shiftKey ? "previous" : "next");
@@ -49,11 +51,12 @@ export function FindBar({
   // The results row only exists while a query is typed, so the empty field is a
   // clean pill; visibility keys off the synchronous query so the row expands on
   // the first keystroke rather than after the deferred match pass.
-  const resultsRowVisible = query.trim().length > 0;
+  const resultsRowVisible = (scope === "file" ? query : query.trim()).length > 0;
 
   return (
     <div
       role="search"
+      onKeyDown={handleKeyDown}
       data-testid={`${scope}-find-bar`}
       data-thread-find-layout={scope === "thread" ? "panel" : undefined}
       className="flex w-80 max-w-[calc(100vw-2rem)] flex-col rounded-3xl border border-border/60 bg-[var(--color-background-elevated-primary-opaque)] shadow-lg"
@@ -65,7 +68,6 @@ export function FindBar({
           type="text"
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
-          onKeyDown={handleKeyDown}
           placeholder={scope === "thread" ? "Search chat..." : "Search file..."}
           aria-label={scope === "thread" ? "Find in thread" : "Find in file"}
           autoComplete="off"
@@ -105,7 +107,7 @@ export function FindBar({
           </div>
           <span
             className={cn(
-              "min-w-0 truncate pr-1 text-right text-ui-sm tabular-nums",
+              "min-w-0 pr-1 text-right text-ui-sm tabular-nums",
               MUTED_LABEL_TEXT_CLASS_NAME,
             )}
             aria-live="polite"
@@ -115,6 +117,7 @@ export function FindBar({
                 ? "No results"
                 : `${activeIndex + 1} / ${matchCount} results`
               : ""}
+            {partial && hasQuery ? " in loaded portion" : ""}
           </span>
         </div>
       </DisclosureRegion>

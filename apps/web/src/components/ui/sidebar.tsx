@@ -492,8 +492,7 @@ function SidebarRail({
       if (resizeState.rail.hasPointerCapture(pointerId)) {
         resizeState.rail.releasePointerCapture(pointerId);
       }
-      document.body.style.removeProperty("cursor");
-      document.body.style.removeProperty("user-select");
+      delete resizeState.rail.dataset.columnResizing;
     },
     [resolvedResizable],
   );
@@ -502,7 +501,7 @@ function SidebarRail({
     (event: React.PointerEvent<HTMLButtonElement>) => {
       onPointerDown?.(event);
       if (event.defaultPrevented) return;
-      if (!resolvedResizable || !open || event.button !== 0) return;
+      if (!resolvedResizable || !open || event.button !== 0 || resizeStateRef.current) return;
 
       const wrapper = event.currentTarget.closest<HTMLElement>("[data-slot='sidebar-wrapper']");
       const sidebarRoot =
@@ -548,8 +547,7 @@ function SidebarRail({
       };
       wrapper.style.setProperty("--sidebar-width", `${initialWidth}px`);
       event.currentTarget.setPointerCapture(event.pointerId);
-      document.body.style.cursor = "col-resize";
-      document.body.style.userSelect = "none";
+      event.currentTarget.dataset.columnResizing = "";
     },
     [onPointerDown, open, resolvedResizable, sidebarInstance?.side],
   );
@@ -665,8 +663,7 @@ function SidebarRail({
       resizeState?.transitionTargets.forEach((element) => {
         element.style.removeProperty("transition-duration");
       });
-      document.body.style.removeProperty("cursor");
-      document.body.style.removeProperty("user-select");
+      if (resizeState) delete resizeState.rail.dataset.columnResizing;
     };
   }, []);
 
@@ -702,6 +699,7 @@ function SidebarRail({
       data-placement={placement}
       data-slot="sidebar-rail"
       onClick={handleClick}
+      onLostPointerCapture={endResizeInteraction}
       onPointerCancel={handlePointerCancel}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}

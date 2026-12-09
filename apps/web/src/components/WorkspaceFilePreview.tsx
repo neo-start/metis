@@ -9,6 +9,7 @@ import type { ProjectFileChangeEvent, ProjectReadFileResult } from "@synara/cont
 import type { FileContents as PierreFileContents } from "@pierre/diffs";
 import {
   Editor as PierreEditor,
+  TextDocument,
   type EditorOptions as PierreEditorOptions,
 } from "@pierre/diffs/edit";
 import { EditProvider, File as PierreFile } from "@pierre/diffs/react";
@@ -34,11 +35,14 @@ import {
   useCallback,
   useEffect,
   useInsertionEffect,
+  useImperativeHandle,
+  type Ref,
   useId,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { basenameOfPath } from "~/file-icons";
 import { useWorkspaceFileEditorBuffer } from "~/hooks/useWorkspaceFileEditor";
@@ -56,6 +60,7 @@ import {
 } from "~/lib/diffRendering";
 import { extractEditorGutterChanges, type EditorGutterChangeRange } from "~/lib/editorGutterDiff";
 import { formatFileCommentRange, type FileCommentSelection } from "~/lib/fileComments";
+import type { FileFindMatch } from "~/lib/fileSourceFind";
 import { showFileReferenceContextMenu } from "~/lib/fileReferenceContextMenu";
 import { gitWorkingTreeDiffQueryOptions } from "~/lib/gitReactQuery";
 import { PlusIcon } from "~/lib/icons";
@@ -285,7 +290,10 @@ function createPierreEditor(options: PierreEditorOptions<undefined>) {
   return new PierreEditor(options);
 }
 
+type FocusFileMatch = (match: FileFindMatch | null) => void;
+
 type EditableFileContentsProps = {
+  focusMatchRef: Ref<FocusFileMatch>;
   path: string;
   contents: string;
   cacheKey: string;
@@ -301,6 +309,22 @@ type EditableFileContentsProps = {
 function PierreEditableFileContents(props: EditableFileContentsProps) {
   const editorContainerRef = useRef<HTMLDivElement>(null);
   const editorId = useId();
+  const pierreRef = useRef<PierreEditor<undefined> | null>(null);
+  const pendingFocus = useRef<FileFindMatch | null | undefined>(undefined);
+  const focusMatch: FocusFileMatch = useCallback((match: FileFindMatch | null) => {
+    const editor = pierreRef.current;
+    if (!editor?.getFile()) {
+      pendingFocus.current = match;
+      return;
+    }
+    editor.focus({ preventScroll: true });
+    if (match) {
+      const text = new TextDocument("", editor.getText(), "");
+      const [start, end] = text.positionsAt([match.startOffset, match.endOffset]);
+      editor.setSelections([{ start: start!, end: end!, direction: "forward" }]);
+    }
+  }, []);
+  useImperativeHandle(props.focusMatchRef, () => focusMatch, [focusMatch]);
   const labelEditor = useCallback(() => {
     editorContainerRef.current
       ?.querySelector("diffs-container")
@@ -353,14 +377,22 @@ function PierreEditableFileContents(props: EditableFileContentsProps) {
   );
   const editorOptions = useMemo<PierreEditorOptions<undefined>>(
     () => ({
-      onAttach: attachEditor,
+      onAttach: (editor) => {
+        pierreRef.current = editor;
+        attachEditor();
+        if (pendingFocus.current !== undefined) {
+          const match = pendingFocus.current;
+          pendingFocus.current = undefined;
+          focusMatch(match);
+        }
+      },
       onChange: (nextFile) => {
         const contents = nextFile.contents;
         setDocument((current) => ({ ...current, contents }));
         onContentsChangeRef.current(contents);
       },
     }),
-    [attachEditor],
+    [attachEditor, focusMatch],
   );
 
   return (
@@ -412,6 +444,23 @@ function EditableFileContents(props: EditableFileContentsProps) {
 
 function NumberedPlainEditableFileContents(props: EditableFileContentsProps) {
   const editorRef = useRef<HTMLTextAreaElement>(null);
+  useImperativeHandle(
+    props.focusMatchRef,
+    () => (match) => {
+      const editor = editorRef.current;
+      if (!editor) return;
+      editor.focus({ preventScroll: true });
+      if (match) {
+        editor.setSelectionRange(match.startOffset, match.endOffset);
+        // Both source surfaces use the same unwrapped code font and line metrics.
+        editor.scrollTo({
+          top: match.top - editor.clientHeight / 2,
+          left: match.left - editor.clientWidth / 2,
+        });
+      }
+    },
+    [],
+  );
   const gutterRef = useRef<HTMLDivElement>(null);
   const lineCount = props.contents.split("\n").length;
   const numbers = useMemo(
@@ -575,9 +624,10 @@ export function WorkspaceFilePreview(props: WorkspaceFilePreviewProps) {
   const liveRevalidationEnabled = props.liveRevalidationEnabled ?? true;
   const { resolvedTheme } = useTheme();
   const diffThemeName = resolveDiffThemeName(resolvedTheme);
-  const contentsRef = useRef<HTMLDivElement>(null);
   const diffNavigationRef = useRef<WorkspaceFileDiffPreviewHandle>(null);
   const previewRef = useRef<HTMLDivElement>(null);
+  const focusMatchRef = useRef<FocusFileMatch>(null);
+  const [sourceViewport, setSourceViewport] = useState<HTMLDivElement | null>(null);
   const findInputRef = useRef<HTMLInputElement>(null);
   const [fileFind, setFileFind] = useState<{ key: string; initialQuery: string } | null>(null);
   const [diffViewOverride, setDiffViewOverride] = useState<{
@@ -758,6 +808,7 @@ export function WorkspaceFilePreview(props: WorkspaceFilePreviewProps) {
   const resolvedOutOfRootFullPath = outOfRootResolutionQuery.data?.fullPath ?? null;
   const locatingOutOfRootFile =
     outOfRootResolutionEnabled &&
+    (relocatedFullPath === null || fileQuery.data === undefined) &&
     (outOfRootResolutionQuery.isPending || outOfRootResolutionQuery.isFetching);
   useEffect(() => {
     if (!outOfRootResolutionEnabled || !outOfRootResolutionQuery.isSuccess) {
@@ -892,7 +943,7 @@ export function WorkspaceFilePreview(props: WorkspaceFilePreviewProps) {
     canFindSource && fileFind?.key === previewKey && !showMarkdownPreview && !showDiffPreview;
   const changeNavigationRef = useRef({ key: previewKey, patch: workingTreePatch, index: -1 });
   const selectSourceChange = (index: number) => {
-    const container = contentsRef.current;
+    const container = sourceViewport;
     if (!container) return;
     const markers = container.querySelectorAll<HTMLElement>("[data-change-start]");
     const marker = markers[index];
@@ -973,8 +1024,7 @@ export function WorkspaceFilePreview(props: WorkspaceFilePreviewProps) {
       return;
     }
     event.preventDefault();
-    const container = contentsRef.current;
-    const selection = container ? readPreviewSelection(container) : null;
+    const selection = sourceViewport ? readPreviewSelection(sourceViewport) : null;
     void showFileReferenceContextMenu({
       path: filePath,
       position: { x: event.clientX, y: event.clientY },
@@ -1083,15 +1133,16 @@ export function WorkspaceFilePreview(props: WorkspaceFilePreviewProps) {
       !selected.isCollapsed &&
       previewRef.current?.contains(selected.anchorNode) &&
       previewRef.current.contains(selected.focusNode)
-        ? selected.toString().trim().slice(0, 200)
+        ? selected.toString().slice(0, 200)
         : "";
     if (showMarkdownPreview) handleMarkdownPreviewChange(false);
     if (showDiffPreview) setDiffViewOverride(null);
     setFileFind({ key: previewKey, initialQuery });
   };
-  const closeFileFind = () => {
-    setFileFind(null);
-    previewRef.current?.focus({ preventScroll: true });
+  const closeFileFind = (match: FileFindMatch | null) => {
+    flushSync(() => setFileFind(null));
+    if (focusMatchRef.current) focusMatchRef.current(match);
+    else previewRef.current?.focus({ preventScroll: true });
   };
   // Toggling a task rewrites the file, so only enable it when the preview
   // holds the complete contents (writing a truncated read would corrupt it).
@@ -1326,7 +1377,8 @@ export function WorkspaceFilePreview(props: WorkspaceFilePreviewProps) {
           key={previewKey}
           initialQuery={fileFind.initialQuery}
           inputRef={findInputRef}
-          scrollRef={contentsRef}
+          viewport={sourceViewport}
+          partial={fileQuery.data?.truncated === true}
           onClose={closeFileFind}
         />
       ) : null}
@@ -1378,6 +1430,7 @@ export function WorkspaceFilePreview(props: WorkspaceFilePreviewProps) {
           {activeEditBuffer && editableDocument ? (
             <EditableFileContents
               key={activeEditBuffer.key}
+              focusMatchRef={focusMatchRef}
               path={filePath}
               contents={activeEditBuffer.contents}
               cacheKey={activeEditBuffer.key}
@@ -1395,7 +1448,7 @@ export function WorkspaceFilePreview(props: WorkspaceFilePreviewProps) {
           {!activeEditBuffer || !editableDocument || showMarkdownPreview || findingSource ? (
             <div className="relative flex min-h-0 min-w-0 flex-1">
               <div
-                ref={contentsRef}
+                ref={setSourceViewport}
                 tabIndex={canFindSource ? 0 : undefined}
                 className={cn(
                   "editor-file-viewer min-h-0 flex-1 overflow-auto",
