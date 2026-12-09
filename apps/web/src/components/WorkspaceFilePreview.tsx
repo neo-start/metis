@@ -89,6 +89,7 @@ import {
   WorkspaceFileDiffPreview,
   type WorkspaceFileDiffPreviewHandle,
 } from "./WorkspaceFileDiffPreview";
+import { FileSourceFindBar } from "./FileSourceFindBar";
 import { FileLineCommentBox } from "./chat/FileLineCommentBox";
 import { PanelStateMessage } from "./chat/PanelStateMessage";
 import { useFileLineCommenting } from "./chat/useFileLineCommenting";
@@ -576,6 +577,9 @@ export function WorkspaceFilePreview(props: WorkspaceFilePreviewProps) {
   const diffThemeName = resolveDiffThemeName(resolvedTheme);
   const contentsRef = useRef<HTMLDivElement>(null);
   const diffNavigationRef = useRef<WorkspaceFileDiffPreviewHandle>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const findInputRef = useRef<HTMLInputElement>(null);
+  const [fileFind, setFileFind] = useState<{ key: string; initialQuery: string } | null>(null);
   const [diffViewOverride, setDiffViewOverride] = useState<{
     key: string;
     enabled: boolean;
@@ -881,6 +885,11 @@ export function WorkspaceFilePreview(props: WorkspaceFilePreviewProps) {
     changeRanges.length > 0 &&
     diffViewOverride?.key === previewKey &&
     diffViewOverride.enabled;
+  const canFindSource =
+    liveRevalidationEnabled && fileQuery.data !== undefined && !fileIsImage && !fileIsPdf;
+  if (fileFind && (fileFind.key !== previewKey || !canFindSource)) setFileFind(null);
+  const findingSource =
+    canFindSource && fileFind?.key === previewKey && !showMarkdownPreview && !showDiffPreview;
   const changeNavigationRef = useRef({ key: previewKey, patch: workingTreePatch, index: -1 });
   const selectSourceChange = (index: number) => {
     const container = contentsRef.current;
@@ -1057,9 +1066,32 @@ export function WorkspaceFilePreview(props: WorkspaceFilePreviewProps) {
     void taskWriteQueueRef.current;
   };
   const handleMarkdownPreviewChange = (rendered: boolean) => {
+    setFileFind(null);
     setDiffViewOverride({ key: previewKey, enabled: false });
     setMarkdownPreviewOverride({ filePath, rendered });
     props.onMarkdownPreviewChange?.(rendered);
+  };
+  const openFileFind = () => {
+    if (findingSource && findInputRef.current) {
+      findInputRef.current.focus();
+      findInputRef.current.select();
+      return;
+    }
+    const selected = window.getSelection();
+    const initialQuery =
+      selected &&
+      !selected.isCollapsed &&
+      previewRef.current?.contains(selected.anchorNode) &&
+      previewRef.current.contains(selected.focusNode)
+        ? selected.toString().trim().slice(0, 200)
+        : "";
+    if (showMarkdownPreview) handleMarkdownPreviewChange(false);
+    if (showDiffPreview) setDiffViewOverride(null);
+    setFileFind({ key: previewKey, initialQuery });
+  };
+  const closeFileFind = () => {
+    setFileFind(null);
+    previewRef.current?.focus({ preventScroll: true });
   };
   // Toggling a task rewrites the file, so only enable it when the preview
   // holds the complete contents (writing a truncated read would corrupt it).
@@ -1154,7 +1186,12 @@ export function WorkspaceFilePreview(props: WorkspaceFilePreviewProps) {
     hasFileContents && fileReadError !== null && !activeEditBuffer?.error;
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--color-background-surface)]">
+    <div
+      ref={previewRef}
+      tabIndex={canFindSource ? -1 : undefined}
+      data-file-find-scope={canFindSource || undefined}
+      className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--color-background-surface)]"
+    >
       <WorkspaceFilePreviewHeader
         workspaceRoot={props.workspaceRoot}
         filePath={filePath}
@@ -1165,6 +1202,7 @@ export function WorkspaceFilePreview(props: WorkspaceFilePreviewProps) {
         onAskWhyInChat={onAskWhyInChat}
         contentsForCopy={fileIsImage || fileQuery.data === undefined ? null : displayedFileContents}
         truncated={fileQuery.data?.truncated ?? false}
+        onFindSource={canFindSource ? openFileFind : undefined}
         onEditFile={editFile}
         dirty={editBufferDirty}
         saveState={
@@ -1197,7 +1235,10 @@ export function WorkspaceFilePreview(props: WorkspaceFilePreviewProps) {
             <Toggle
               size="xs"
               pressed={showDiffPreview}
-              onPressedChange={() => setDiffViewOverride({ key: previewKey, enabled: true })}
+              onPressedChange={() => {
+                setFileFind(null);
+                setDiffViewOverride({ key: previewKey, enabled: true });
+              }}
               aria-label="Show uncommitted diff"
             >
               Diff
@@ -1280,6 +1321,15 @@ export function WorkspaceFilePreview(props: WorkspaceFilePreviewProps) {
               : "Could not refresh file."}
         </div>
       ) : null}
+      {findingSource && fileFind ? (
+        <FileSourceFindBar
+          key={previewKey}
+          initialQuery={fileFind.initialQuery}
+          inputRef={findInputRef}
+          scrollRef={contentsRef}
+          onClose={closeFileFind}
+        />
+      ) : null}
       {changeGutterEnabled && workingTreeDiffQuery.data?.truncated === true ? (
         <DiffTruncationWarning className="rounded-none border-x-0 border-t-0">
           Only part of this file&apos;s working-tree diff is available. Change markers may be
@@ -1331,7 +1381,7 @@ export function WorkspaceFilePreview(props: WorkspaceFilePreviewProps) {
               path={filePath}
               contents={activeEditBuffer.contents}
               cacheKey={activeEditBuffer.key}
-              hidden={showMarkdownPreview}
+              hidden={showMarkdownPreview || findingSource}
               themeName={diffThemeName}
               theme={resolvedTheme}
               saving={activeEditBuffer.saving}
@@ -1342,10 +1392,11 @@ export function WorkspaceFilePreview(props: WorkspaceFilePreviewProps) {
               }}
             />
           ) : null}
-          {!activeEditBuffer || !editableDocument || showMarkdownPreview ? (
+          {!activeEditBuffer || !editableDocument || showMarkdownPreview || findingSource ? (
             <div className="relative flex min-h-0 min-w-0 flex-1">
               <div
                 ref={contentsRef}
+                tabIndex={canFindSource ? 0 : undefined}
                 className={cn(
                   "editor-file-viewer min-h-0 flex-1 overflow-auto",
                   showMarkdownPreview && "editor-file-viewer--markdown-preview",
@@ -1370,7 +1421,7 @@ export function WorkspaceFilePreview(props: WorkspaceFilePreviewProps) {
                   <div className="editor-file-viewer__source">
                     <FileContentsView
                       path={filePath}
-                      contents={fileContents}
+                      contents={displayedFileContents}
                       themeName={diffThemeName}
                     />
                     {changeRanges.length > 0 ? (

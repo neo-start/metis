@@ -362,5 +362,20 @@
       "apps/server/src/git/Layers/GitCore.ts"
     ],
     "changes": "Reuse existing Git gutter parsing, navigation, preview grants and watchers for full-row uncommitted-change highlights. Normalize file-scoped Git queries from subdirectories for absolute sibling-worktree references. Add Source/Diff switching with the shared FileDiffCard and scrollbar-adjacent line/block navigation; extract ChangeOverviewRuler from DiffPanelChangeMarkers for shared marker buttons. T3 file preview sources have no corresponding overview ruler. No agent-only attribution or T3 code copied."
+  },
+  "fileSourceSearch": {
+    "reviewedSynaraCommit": "ec3b1f6ef9c2f656f26dd9711339fe1265d8cb5c",
+    "reviewedT3Commit": "f5ef0ddb90a8c36584e181b1913e7b8a5df30ffc",
+    "synaraSources": [
+      "apps/web/src/components/chat/ThreadFindBar.tsx",
+      "apps/web/src/components/chat/threadFind.logic.ts",
+      "apps/web/src/components/chat/useChatKeyboardShortcuts.ts",
+      "apps/web/src/components/WorkspaceFilePreview.tsx"
+    ],
+    "t3Sources": [
+      "apps/web/src/components/files/FilePreviewPanel.tsx",
+      "apps/web/src/components/chat/AssistantCitationSource.tsx"
+    ],
+    "changes": "Share the transcript find controls, literal matcher and navigation with focused file previews. Paint file ranges through CSS Custom Highlight while preserving syntax tokens and selection."
   }
 }

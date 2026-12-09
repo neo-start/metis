@@ -235,6 +235,22 @@ export function useChatKeyboardShortcuts({
       }
 
       if (command === "chat.find") {
+        const fileScope = event
+          .composedPath()
+          .find(
+            (node): node is HTMLElement =>
+              node instanceof HTMLElement && node.hasAttribute("data-file-find-scope"),
+          );
+        const fileFind = fileScope?.querySelector<HTMLButtonElement>(
+          "button[data-file-find-trigger]",
+        );
+        if (fileFind) {
+          event.preventDefault();
+          event.stopPropagation();
+          setThreadFindOpen(false);
+          fileFind.click();
+          return;
+        }
         if (
           !shouldCaptureChatFindShortcut({
             shouldRenderChatPaneContent,

@@ -27,6 +27,7 @@ import {
   FolderIcon,
   PencilIcon,
   RefreshCwIcon,
+  SearchIcon,
 } from "~/lib/icons";
 import { cn } from "~/lib/utils";
 import { useWorkspaceFileOpener } from "~/lib/workspaceFileOpener";
@@ -62,6 +63,7 @@ interface WorkspaceFilePreviewHeaderProps {
   /** Shown when the preview only holds a partial read of a large file. */
   truncated?: boolean;
   onEditFile?: (() => void) | undefined;
+  onFindSource?: (() => void) | undefined;
   /** Marks the currently open source buffer as different from its saved version. */
   dirty?: boolean;
   saveState?: string | undefined;
@@ -403,6 +405,17 @@ export const WorkspaceFilePreviewHeader = function WorkspaceFilePreviewHeader(
           </div>
         ) : null}
 
+        {props.onFindSource ? (
+          <ChatHeaderIconButton
+            label="Find in file"
+            title="Find in file source"
+            tone="plain"
+            data-file-find-trigger
+            onClick={props.onFindSource}
+          >
+            <SearchIcon aria-hidden="true" className="size-3.5" />
+          </ChatHeaderIconButton>
+        ) : null}
         {props.onEditFile ? (
           <ChatHeaderIconButton
             type="button"
