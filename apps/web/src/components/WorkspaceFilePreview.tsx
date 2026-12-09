@@ -29,6 +29,7 @@ import {
   Suspense,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
+  memo,
   use,
   useCallback,
   useEffect,
@@ -254,10 +255,13 @@ function UncachedSyntaxHighlightedFileContents(props: {
   );
 }
 
-// The highlighted body (and its cache lookup) is skipped across selection and
-// diff-warming re-renders because its inputs (path, contents, themeName) are
-// stable unless the file changes — the React Compiler handles the memoization.
-function FileContentsView(props: { path: string; contents: string; themeName: DiffThemeName }) {
+// A native selection is anchored to text nodes. Preserve them when hover or
+// selection controls re-render the preview, including builds without the compiler.
+const FileContentsView = memo(function FileContentsView(props: {
+  path: string;
+  contents: string;
+  themeName: DiffThemeName;
+}) {
   const plain = <PlainFileContents contents={props.contents} />;
   if (props.contents.length === 0 || props.contents.length > MAX_SYNTAX_HIGHLIGHT_INPUT_CHARS) {
     return plain;
@@ -274,7 +278,7 @@ function FileContentsView(props: { path: string; contents: string; themeName: Di
       </Suspense>
     </FilePreviewHighlightErrorBoundary>
   );
-}
+});
 
 function createPierreEditor(options: PierreEditorOptions<undefined>) {
   return new PierreEditor(options);
