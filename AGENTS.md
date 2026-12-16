@@ -15,6 +15,7 @@ Synara is a multi-provider coding-agent workspace with web, server, CLI, and des
 
 ## Coding Principles
 
+- **Prioritize observability and engineering simplicity.** Choose the simplest design that keeps failures easy to diagnose. When protecting sensitive data, limit redaction or suppression to what the privacy requirements demand and preserve unrelated diagnostics.
 - **Initialize every variable at declaration.** Choose an initial value that represents its actual starting state. If the value is computed later, declare the variable where that value becomes available.
 - **No hardcoding.** Do not hardcode product copy, translations, search synonyms, environment-specific configuration, or copies of business metadata in consuming code. Reuse existing locale keys, domain definitions, registries, and configuration.
 - Feature and settings labels, routes, enums, and theme values must come from their owning source of truth. Search and navigation must use those definitions and resource titles, not maintain parallel multilingual alias tables.
