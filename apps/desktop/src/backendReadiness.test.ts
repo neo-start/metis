@@ -9,6 +9,8 @@ import {
   BackendReadinessAbortedError,
   isBackendReadinessAborted,
   waitForHttpReady,
+  waitForSharedBackend,
+  readSharedSession,
 } from "./backendReadiness";
 
 describe("waitForHttpReady", () => {
@@ -160,5 +162,64 @@ describe("waitForHttpReady", () => {
   it("recognizes aborted readiness errors", () => {
     expect(isBackendReadinessAborted(new BackendReadinessAbortedError())).toBe(true);
     expect(isBackendReadinessAborted(new Error("nope"))).toBe(false);
+  });
+});
+
+describe("shared backend readiness", () => {
+  it("retries a busy owned service and still requires semantic readiness", async () => {
+    const wait = vi
+      .fn<typeof waitForHttpReady>()
+      .mockRejectedValueOnce(new Error("busy"))
+      .mockResolvedValueOnce(undefined);
+    const onRetry = vi.fn();
+    await waitForSharedBackend("http://127.0.0.1:4785", { wait, stillOwned: () => true, onRetry });
+    expect(onRetry).toHaveBeenCalledOnce();
+    expect(wait).toHaveBeenCalledTimes(2);
+    const retry = wait.mock.calls[1]![1]!;
+    expect(retry.timeoutMs).toBeGreaterThan(15_000);
+    expect(await retry.isReady!(Response.json({ startupReady: false }))).toBe(false);
+    expect(await retry.isReady!(Response.json({ startupReady: true }))).toBe(true);
+  });
+  it("does not retry a cancelled startup or attach to a replacement", async () => {
+    const wait = vi
+      .fn<typeof waitForHttpReady>()
+      .mockRejectedValueOnce(new BackendReadinessAbortedError())
+      .mockResolvedValueOnce(undefined);
+    const onRetry = vi.fn();
+    await expect(
+      waitForSharedBackend("http://127.0.0.1:4785", { wait, stillOwned: () => true, onRetry }),
+    ).rejects.toBeInstanceOf(BackendReadinessAbortedError);
+    await expect(
+      waitForSharedBackend("http://127.0.0.1:4785", { wait, stillOwned: () => false, onRetry }),
+    ).rejects.toThrow(/changed/);
+    expect(onRetry).not.toHaveBeenCalled();
+  });
+});
+
+describe("shared session lookup", () => {
+  it("recovers after a busy session lookup, without retrying an expired session", async () => {
+    const fetchSession = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ authenticated: true }))
+      .mockResolvedValueOnce(Response.json({ authenticated: false }));
+    await expect(
+      readSharedSession(
+        () => fetchSession("/session"),
+        () => false,
+      ),
+    ).resolves.toBe(true);
+    await expect(
+      readSharedSession(
+        () => fetchSession("/session"),
+        () => false,
+      ),
+    ).resolves.toBe(false);
+    expect(fetchSession).toHaveBeenCalledTimes(3);
+  });
+  it("does not retry a denied session", async () => {
+    const fetchSession = vi.fn(async () => new Response(null, { status: 403 }));
+    await expect(readSharedSession(fetchSession, () => false)).rejects.toThrow(/authentication/);
+    expect(fetchSession).toHaveBeenCalledOnce();
   });
 });

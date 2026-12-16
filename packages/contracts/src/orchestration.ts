@@ -1235,6 +1235,9 @@ const ProjectDeleteCommand = Schema.Struct({
   type: Schema.Literal("project.delete"),
   commandId: CommandId,
   projectId: ProjectId,
+  // Omitted for legacy empty-project deletes. A cascade must match exactly
+  // the live threads included in the user's confirmation, including archives.
+  expectedThreadIds: Schema.optional(Schema.Array(ThreadId)),
 });
 
 const ThreadCreateCommand = Schema.Struct({

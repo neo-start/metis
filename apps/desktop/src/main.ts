@@ -94,7 +94,12 @@ import {
   type MigrationSchemaTooNewStartupBlock,
 } from "@synara/shared/migrationRecovery";
 import { ensureStaticSnapshot, findAsarArchivePath } from "@synara/shared/staticSnapshot";
-import { isBackendReadinessAborted, waitForHttpReady } from "./backendReadiness";
+import {
+  isBackendReadinessAborted,
+  waitForHttpReady,
+  readSharedSession,
+  waitForSharedBackend,
+} from "./backendReadiness";
 import { resolveBackendNodeArgs } from "./backendNodeOptions";
 import {
   retainLiveBackendAfterShutdownFailure,
@@ -5466,16 +5471,16 @@ async function loadMetisSharedWindow(
     // Keep the normal cookie/session flow. A native window pairs once and its
     // Electron profile remembers that session; no startup secret goes into IPC.
     const nativeSession = window.webContents.session;
-    const authenticated = async () => {
-      const response = await nativeSession.fetch(`${service.origin}/api/auth/session`, {
-        credentials: "include",
-        redirect: "error",
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!response.ok) throw new Error("Shared service authentication is unavailable.");
-      const state = (await response.json()) as { authenticated?: boolean };
-      return state.authenticated === true;
-    };
+    const authenticated = () =>
+      readSharedSession(
+        (signal) =>
+          nativeSession.fetch(`${service.origin}/api/auth/session`, {
+            credentials: "include",
+            redirect: "error",
+            signal,
+          }),
+        () => window.isDestroyed() || isQuitting,
+      );
     const cookies = await nativeSession.cookies.get({ url: service.origin });
     const hadSession = cookies.some((cookie) => cookie.name === "synara_session");
     let paired = await authenticated();
@@ -5524,6 +5529,7 @@ async function loadMetisSharedWindow(
     await window.loadURL(service.origin);
     writeDesktopLogHeader("Metis shared-service window loaded; session authenticated");
   } catch {
+    if (window.isDestroyed() || isQuitting) return;
     // loadURL errors can include the single-use credential. Never log them.
     writeDesktopLogHeader("Metis shared-service window could not load");
     await dialog.showMessageBox({
@@ -5829,15 +5835,25 @@ async function bootstrap(): Promise<void> {
     delete process.env.SYNARA_DESKTOP_WS_URL;
     configureAutoUpdater();
     registerIpcHandlers();
-    await waitForHttpReady(backendHttpUrl, {
-      path: "/health",
-      timeoutMs: 15_000,
-      isReady: async (response) => {
-        if (!response.ok) return false;
-        const health = (await response.json()) as { startupReady?: boolean };
-        return health.startupReady === true;
-      },
-    });
+    const expected = metisSharedService;
+    try {
+      await waitForSharedBackend(backendHttpUrl, {
+        wait: waitForBackendHttpReady,
+        stillOwned: () => {
+          const current = readMetisSharedService(BASE_DIR);
+          return (
+            current?.launcherPid === expected.launcherPid &&
+            current.serverPid === expected.serverPid &&
+            current.localOrigin === expected.localOrigin &&
+            current.origin === expected.origin
+          );
+        },
+        onRetry: () => writeDesktopLogHeader("Metis shared service busy, retrying readiness"),
+      });
+    } catch (error) {
+      if (isBackendReadinessAborted(error) && isQuitting) return;
+      throw error;
+    }
     mainWindow = createWindow();
     writeDesktopLogHeader("Metis attached to existing shared service; no backend spawned");
     await restoreMetisBrowserSession();

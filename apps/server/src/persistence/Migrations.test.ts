@@ -311,6 +311,7 @@ managedAttachmentsLegacyLayer("managed attachment migration after private migrat
         [107, "ProjectionThreadsHumanMessage"],
         [108, "GatewayCompletions"],
         [109, "PullRequestFeedback"],
+        [110, "ThreadEventPayloadLookup"],
       ]);
 
       const tracker = yield* trackerRows(sql);
@@ -372,6 +373,7 @@ managedAttachmentsLegacyLayer("managed attachment migration after private migrat
           { migration_id: 107, name: "ProjectionThreadsHumanMessage" },
           { migration_id: 108, name: "GatewayCompletions" },
           { migration_id: 109, name: "PullRequestFeedback" },
+          { migration_id: 110, name: "ThreadEventPayloadLookup" },
         ],
       );
       const preserved = yield* sql<{ readonly count: number }>`
@@ -474,6 +476,7 @@ agentGatewayRetentionLegacyLayer(
           [107, "ProjectionThreadsHumanMessage"],
           [108, "GatewayCompletions"],
           [109, "PullRequestFeedback"],
+          [110, "ThreadEventPayloadLookup"],
         ]);
 
         const columns = yield* sql<{ readonly name: string }>`
@@ -578,6 +581,7 @@ spacesMigrationCollisionLayer("Spaces migration after the private migration 70 c
         [107, "ProjectionThreadsHumanMessage"],
         [108, "GatewayCompletions"],
         [109, "PullRequestFeedback"],
+        [110, "ThreadEventPayloadLookup"],
       ]);
 
       const tracker = yield* trackerRows(sql);
@@ -623,6 +627,7 @@ spacesMigrationCollisionLayer("Spaces migration after the private migration 70 c
           [107, "ProjectionThreadsHumanMessage"],
           [108, "GatewayCompletions"],
           [109, "PullRequestFeedback"],
+          [110, "ThreadEventPayloadLookup"],
         ],
       );
 
@@ -722,6 +727,7 @@ spacesMigrationCollisionLayer("Spaces migration after the private migration 70 c
         [107, "ProjectionThreadsHumanMessage"],
         [108, "GatewayCompletions"],
         [109, "PullRequestFeedback"],
+        [110, "ThreadEventPayloadLookup"],
       ]);
 
       const tracker = yield* trackerRows(sql);
@@ -763,6 +769,7 @@ spacesMigrationCollisionLayer("Spaces migration after the private migration 70 c
           [107, "ProjectionThreadsHumanMessage"],
           [108, "GatewayCompletions"],
           [109, "PullRequestFeedback"],
+          [110, "ThreadEventPayloadLookup"],
         ],
       );
       const preservedSpaces = yield* sql<{ readonly spaceId: string }>`

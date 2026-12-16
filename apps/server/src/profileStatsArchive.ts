@@ -5,6 +5,7 @@
 // delete actually free disk space without shrinking the Profile page numbers.
 // Layer: server maintenance service (SqlClient).
 
+import { threadEventSequences } from "./persistence/threadEventSequences.ts";
 import {
   CheckpointRef,
   MessageId,
@@ -438,11 +439,7 @@ const makeProfileStatsArchive = Effect.gen(function* () {
           ),
           0
         )
-          AND e.aggregate_kind = 'thread'
-          AND (
-            e.stream_id = ${threadId}
-            OR json_extract(e.payload_json, '$.threadId') = ${threadId}
-          )
+          AND e.sequence IN (${threadEventSequences(sql, threadId)})
       `;
       return unconsumedRows.some((row) => isProviderIntentEventType(row.eventType));
     });
@@ -609,6 +606,7 @@ const makeProfileStatsArchive = Effect.gen(function* () {
         LEFT JOIN projection_thread_messages m
           ON m.message_id = json_extract(e.payload_json, '$.messageId')
         WHERE e.event_type = 'thread.turn-start-requested'
+          AND e.sequence IN (${threadEventSequences(sql, threadId)})
           AND COALESCE(json_extract(e.payload_json, '$.threadId'), e.stream_id) = ${threadId}
           AND (m.dispatch_origin IS NULL OR m.dispatch_origin = 'user')
       `;
@@ -810,11 +808,7 @@ const makeProfileStatsArchive = Effect.gen(function* () {
       );
       yield* sql`
         DELETE FROM orchestration_events
-        WHERE aggregate_kind = 'thread'
-          AND (
-            stream_id = ${threadId}
-            OR json_extract(payload_json, '$.threadId') = ${threadId}
-          )
+        WHERE sequence IN (${threadEventSequences(sql, threadId)})
       `;
       yield* sql`DELETE FROM checkpoint_diff_blobs WHERE thread_id = ${threadId}`;
       yield* sql`DELETE FROM provider_session_runtime WHERE thread_id = ${threadId}`;

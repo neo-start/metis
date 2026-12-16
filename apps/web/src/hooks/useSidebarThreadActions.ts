@@ -18,7 +18,10 @@ import {
   isLatestPinnedThreadMutation,
 } from "../components/Sidebar.logic";
 import { toastManager } from "../components/ui/toast";
-import { deleteActiveThreadFromClient } from "../lib/activeThreadDelete";
+import {
+  deleteActiveThreadFromClient,
+  disposeThreadTerminalRuntimes,
+} from "../lib/activeThreadDelete";
 import { reconcileDeletedThreadsFromClient } from "../lib/deletedThreadClientReconciliation";
 import { gitRemoveWorktreeMutationOptions } from "../lib/gitReactQuery";
 import {
@@ -448,6 +451,93 @@ export function useSidebarThreadActions(input: {
     }
   }, [dispatchThreadPinnedState, sidebarThreads, threadsHydrated, persistedPinnedThreadIds]);
 
+  const clearDeletedThread = useCallback(
+    (projectId: ProjectId, threadId: ThreadId) => {
+      unpinThread(threadId);
+      clearComposerDraftForThread(threadId);
+      clearProjectDraftThreadById(projectId, threadId);
+      clearTerminalState(threadId);
+      removeThreadFromSplitViews(threadId);
+      clearTemporaryThread(threadId);
+    },
+    [
+      unpinThread,
+      clearComposerDraftForThread,
+      clearProjectDraftThreadById,
+      clearTerminalState,
+      removeThreadFromSplitViews,
+      clearTemporaryThread,
+    ],
+  );
+
+  const navigateAfterDelete = useCallback(
+    (prepared?: {
+      shouldNavigateToFallback: boolean;
+      fallbackThreadId: ThreadId | null;
+      deletedPaneInActiveSplit: ReturnType<typeof resolveSplitViewPaneIdForThread> | null;
+    }) => {
+      if (routeSplitViewId && prepared?.deletedPaneInActiveSplit) {
+        const nextActiveSplitView =
+          useSplitViewStore.getState().splitViewsById[routeSplitViewId] ?? null;
+        const nextFocusedThreadId = nextActiveSplitView
+          ? resolveSplitViewFocusedThreadId(nextActiveSplitView)
+          : null;
+        if (nextActiveSplitView && nextFocusedThreadId) {
+          void navigate({
+            to: "/$threadId",
+            params: { threadId: nextFocusedThreadId },
+            replace: true,
+            search: () => ({ splitViewId: nextActiveSplitView.id }),
+          });
+        } else if (prepared.shouldNavigateToFallback && prepared.fallbackThreadId) {
+          void navigate({
+            to: "/$threadId",
+            params: { threadId: prepared.fallbackThreadId },
+            replace: true,
+          });
+        } else if (prepared.shouldNavigateToFallback) {
+          void handleNewChat();
+        }
+      } else if (prepared?.shouldNavigateToFallback) {
+        if (prepared.fallbackThreadId) {
+          void navigate({
+            to: "/$threadId",
+            params: { threadId: prepared.fallbackThreadId },
+            replace: true,
+          });
+        } else {
+          void handleNewChat();
+        }
+      }
+    },
+    [handleNewChat, navigate, routeSplitViewId],
+  );
+
+  // Called only after the single server transaction has committed. No per-thread
+  // commands or worktree removal prompts are needed when removing a project.
+  const finishProjectRemoval = useCallback(
+    (projectId: ProjectId, threadIds: readonly ThreadId[]) => {
+      const removedCurrent = routeThreadId !== null && threadIds.includes(routeThreadId);
+      const deletedPaneInActiveSplit =
+        removedCurrent && activeSplitView
+          ? resolveSplitViewPaneIdForThread(activeSplitView, routeThreadId)
+          : null;
+      for (const id of threadIds) {
+        clearDeletedThread(projectId, id);
+        void disposeThreadTerminalRuntimes(id);
+      }
+      removeFromSelection([...threadIds]);
+      if (removedCurrent) {
+        navigateAfterDelete({
+          shouldNavigateToFallback: true,
+          fallbackThreadId: null,
+          deletedPaneInActiveSplit,
+        });
+      }
+    },
+    [activeSplitView, clearDeletedThread, navigateAfterDelete, removeFromSelection, routeThreadId],
+  );
+
   const deleteThread = useCallback(
     async (
       threadId: ThreadId,
@@ -479,46 +569,8 @@ export function useSidebarThreadActions(input: {
             : null,
         }),
         onDeleted: ({ thread, prepared }) => {
-          unpinThread(threadId);
-          clearComposerDraftForThread(threadId);
-          clearProjectDraftThreadById(thread.projectId, thread.id);
-          clearTerminalState(threadId);
-          removeThreadFromSplitViews(threadId);
-          clearTemporaryThread(threadId);
-
-          if (routeSplitViewId && prepared?.deletedPaneInActiveSplit) {
-            const nextActiveSplitView =
-              useSplitViewStore.getState().splitViewsById[routeSplitViewId] ?? null;
-            const nextFocusedThreadId = nextActiveSplitView
-              ? resolveSplitViewFocusedThreadId(nextActiveSplitView)
-              : null;
-            if (nextActiveSplitView && nextFocusedThreadId) {
-              void navigate({
-                to: "/$threadId",
-                params: { threadId: nextFocusedThreadId },
-                replace: true,
-                search: () => ({ splitViewId: nextActiveSplitView.id }),
-              });
-            } else if (prepared.shouldNavigateToFallback && prepared.fallbackThreadId) {
-              void navigate({
-                to: "/$threadId",
-                params: { threadId: prepared.fallbackThreadId },
-                replace: true,
-              });
-            } else if (prepared.shouldNavigateToFallback) {
-              void handleNewChat();
-            }
-          } else if (prepared?.shouldNavigateToFallback) {
-            if (prepared.fallbackThreadId) {
-              void navigate({
-                to: "/$threadId",
-                params: { threadId: prepared.fallbackThreadId },
-                replace: true,
-              });
-            } else {
-              void handleNewChat();
-            }
-          }
+          clearDeletedThread(thread.projectId, threadId);
+          navigateAfterDelete(prepared);
         },
         removeWorktree: (worktree) => removeWorktreeMutation.mutateAsync(worktree),
       });
@@ -526,18 +578,11 @@ export function useSidebarThreadActions(input: {
     [
       activeSplitView,
       appSettings.sidebarThreadSortOrder,
-      clearComposerDraftForThread,
-      clearProjectDraftThreadById,
-      clearTemporaryThread,
-      clearTerminalState,
-      handleNewChat,
-      navigate,
-      removeThreadFromSplitViews,
+      clearDeletedThread,
+      navigateAfterDelete,
       removeWorktreeMutation,
-      routeSplitViewId,
       routeThreadId,
       sidebarThreads,
-      unpinThread,
     ],
   );
 
@@ -871,5 +916,6 @@ export function useSidebarThreadActions(input: {
     confirmAndArchiveThread,
     archiveAllThreadsInProject,
     deleteProjectThreads,
+    finishProjectRemoval,
   } as const;
 }

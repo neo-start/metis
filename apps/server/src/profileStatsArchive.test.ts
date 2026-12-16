@@ -19,6 +19,7 @@ import {
   checkpointRefForThreadTurnStart,
 } from "./checkpointing/Utils";
 import { ServerConfig } from "./config";
+import { threadEventSequences } from "./persistence/threadEventSequences";
 import { SqlitePersistenceMemory } from "./persistence/Layers/Sqlite";
 import { PROVIDER_COMMAND_REACTOR_CONSUMER } from "./persistence/Services/OrchestrationEventDeliveries";
 import { ProfileStatsQuery, ProfileStatsQueryLive } from "./profileStats";
@@ -516,6 +517,42 @@ describe("ProfileStatsArchive", () => {
           { tokens: 1000, version: 1 },
         ]);
         expect(yield* sql`SELECT * FROM profile_stats_claude_legacy_usage`).toEqual([]);
+      }),
+    );
+  });
+
+  it("looks up canonical and legacy thread ownership by index without touching unrelated payloads", async () => {
+    await runArchiveTest(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const archive = yield* ProfileStatsArchive;
+        yield* seedTwoThreadsWithActivity;
+        yield* sql`
+        INSERT INTO orchestration_events(event_id, aggregate_kind, stream_id, stream_version,
+          event_type, occurred_at, command_id, actor_kind, payload_json, metadata_json)
+        VALUES ('mismatch', 'thread', 'import-id', 1, 'thread.deleted', '2026-06-15T00:00:00Z',
+          'old', 'client', '{"threadId":"thread-purge"}', '{}'),
+          ('unrelated', 'thread', 'other', 1, 'thread.created', '2026-06-15T00:00:00Z',
+          'other', 'client', 'invalid', '{}'),
+          ('not-thread', 'project', 'project', 1, 'project.created', '2026-06-15T00:00:00Z',
+          'project', 'client', '{"threadId":"thread-purge"}', '{}')
+      `;
+        const scope = threadEventSequences(sql, "thread-purge");
+        const plan = yield* sql<{
+          detail: string;
+        }>`EXPLAIN QUERY PLAN DELETE FROM orchestration_events WHERE sequence IN (${scope})`;
+        const detail = plan.map((row) => row.detail).join("\n");
+        expect(detail).toContain("aggregate_kind=? AND stream_id=?");
+        expect(detail).toContain("idx_orch_events_other_thread");
+        expect(detail).not.toContain("SCAN orchestration_events");
+        yield* acknowledgeProviderCommandJournal(sql);
+        expect(yield* archive.purgeThreadWithStatsSnapshot({ threadId: "thread-purge" })).toBe(
+          true,
+        );
+        const remaining = yield* sql<{
+          event_id: string;
+        }>`SELECT event_id FROM orchestration_events WHERE event_id IN ('mismatch','not-thread','unrelated') ORDER BY event_id`;
+        expect(remaining.map((row) => row.event_id)).toEqual(["not-thread", "unrelated"]);
       }),
     );
   });

@@ -546,6 +546,55 @@ function deriveConversationRollbackTarget(
   };
 }
 
+// Use the same revert guard, cache release and lifecycle events for individual
+// deletions and confirmed project removals. Nothing is appended until every
+// thread in the command has passed validation.
+function threadDeletionEvents(
+  command: Extract<OrchestrationCommand, { type: "thread.delete" | "project.delete" }>,
+  thread: OrchestrationThread,
+  occurredAt: string,
+): Effect.Effect<
+  ReadonlyArray<Omit<OrchestrationEvent, "sequence">>,
+  OrchestrationCommandInvariantError
+> {
+  return Effect.gen(function* () {
+    if (threadHasCheckpointRevertInProgress(thread)) {
+      return yield* new OrchestrationCommandInvariantError({
+        commandType: command.type,
+        detail: checkpointRevertDeleteInProgressDetail(thread.id),
+      });
+    }
+    const deleteEvent: Omit<OrchestrationEvent, "sequence"> = {
+      ...withEventBase({
+        aggregateKind: "thread",
+        aggregateId: thread.id,
+        occurredAt,
+        commandId: command.commandId,
+      }),
+      type: "thread.deleted",
+      payload: {
+        threadId: thread.id,
+        deletedAt: occurredAt,
+      },
+    };
+    return thread.claudeCacheReview
+      ? [
+          {
+            ...withEventBase({
+              aggregateKind: "thread",
+              aggregateId: thread.id,
+              occurredAt,
+              commandId: command.commandId,
+            }),
+            type: "thread.claude-cache-set" as const,
+            payload: { threadId: thread.id, review: null, updatedAt: occurredAt },
+          },
+          deleteEvent,
+        ]
+      : [deleteEvent];
+  });
+}
+
 export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand")(function* ({
   command,
   readModel,
@@ -1014,13 +1063,31 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
         command,
         projectId: command.projectId,
       });
-      yield* requireProjectHasNoThreads({
-        readModel,
-        command,
-        projectId: command.projectId,
-      });
       const occurredAt = nowIso();
-      return {
+      const events: Array<Omit<OrchestrationEvent, "sequence">> = [];
+      if (command.expectedThreadIds === undefined) {
+        yield* requireProjectHasNoThreads({ readModel, command, projectId: command.projectId });
+      } else {
+        const expected = new Set(command.expectedThreadIds);
+        const threads = listThreadsByProjectId(readModel, command.projectId).filter(
+          (thread) => thread.deletedAt === null,
+        );
+        if (
+          expected.size !== command.expectedThreadIds.length ||
+          expected.size !== threads.length ||
+          threads.some((thread) => !expected.has(thread.id))
+        ) {
+          return yield* new OrchestrationCommandInvariantError({
+            commandType: command.type,
+            detail:
+              "The project's threads changed. Review the current list and confirm removal again.",
+          });
+        }
+        for (const thread of threads) {
+          events.push(...(yield* threadDeletionEvents(command, thread, occurredAt)));
+        }
+      }
+      const deleted = {
         ...withEventBase({
           aggregateKind: "project",
           aggregateId: command.projectId,
@@ -1032,7 +1099,9 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
           projectId: command.projectId,
           deletedAt: occurredAt,
         },
-      };
+      } satisfies Omit<OrchestrationEvent, "sequence">;
+      // The receipt belongs to the project, so project.deleted must be last.
+      return events.length === 0 ? deleted : [...events, deleted];
     }
 
     case "thread.create": {
@@ -1385,41 +1454,8 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
         command,
         threadId: command.threadId,
       });
-      if (threadHasCheckpointRevertInProgress(thread)) {
-        return yield* new OrchestrationCommandInvariantError({
-          commandType: command.type,
-          detail: checkpointRevertDeleteInProgressDetail(command.threadId),
-        });
-      }
-      const occurredAt = nowIso();
-      const deleteEvent: Omit<OrchestrationEvent, "sequence"> = {
-        ...withEventBase({
-          aggregateKind: "thread",
-          aggregateId: command.threadId,
-          occurredAt,
-          commandId: command.commandId,
-        }),
-        type: "thread.deleted",
-        payload: {
-          threadId: command.threadId,
-          deletedAt: occurredAt,
-        },
-      };
-      return thread.claudeCacheReview
-        ? [
-            {
-              ...withEventBase({
-                aggregateKind: "thread",
-                aggregateId: command.threadId,
-                occurredAt,
-                commandId: command.commandId,
-              }),
-              type: "thread.claude-cache-set" as const,
-              payload: { threadId: command.threadId, review: null, updatedAt: occurredAt },
-            },
-            deleteEvent,
-          ]
-        : deleteEvent;
+      const events = yield* threadDeletionEvents(command, thread, nowIso());
+      return events.length === 1 ? events[0]! : events;
     }
 
     case "thread.archive": {

@@ -34,6 +34,7 @@ import {
 } from "./MigrationBackup.ts";
 import { migrationEntries, runMigrations } from "./Migrations.ts";
 import * as NodeSqliteClient from "./NodeSqliteClient.ts";
+import * as sqliteWorkerClient from "./sqliteWorkerClient.ts";
 import { makeSqlitePersistenceLive } from "./Layers/Sqlite.ts";
 
 vi.mock("node:fs/promises", async () => {
@@ -1026,7 +1027,9 @@ describe("migration backups", () => {
     const sqlitePaths = new Set([dbPath, `${dbPath}-wal`, `${dbPath}-shm`]);
     const asyncOpen = vi.spyOn(nodeFs.promises, "open");
     const syncOpen = vi.spyOn(nodeFs, "openSync");
-    const prepare = vi.spyOn(DatabaseSync.prototype, "prepare");
+    // File-backed statements are prepared in the worker, so check the earlier
+    // boundary at which it could first open the database.
+    const startWorker = vi.spyOn(sqliteWorkerClient, "openSqliteWorker");
 
     try {
       await Effect.runPromise(
@@ -1038,8 +1041,8 @@ describe("migration backups", () => {
         ),
       );
 
-      const firstPrepareOrder = prepare.mock.invocationCallOrder[0];
-      expect(firstPrepareOrder).toBeDefined();
+      const firstWorkerOrder = startWorker.mock.invocationCallOrder[0];
+      expect(firstWorkerOrder).toBeDefined();
       const sqliteOpenOrders = [
         ...asyncOpen.mock.calls.map((args, index) => ({
           path: String(args[0]),
@@ -1053,12 +1056,12 @@ describe("migration backups", () => {
 
       expect(sqliteOpenOrders.length).toBeGreaterThan(0);
       for (const { order } of sqliteOpenOrders) {
-        expect(order).toBeLessThan(firstPrepareOrder!);
+        expect(order).toBeLessThan(firstWorkerOrder!);
       }
     } finally {
       asyncOpen.mockRestore();
       syncOpen.mockRestore();
-      prepare.mockRestore();
+      startWorker.mockRestore();
     }
   });
 

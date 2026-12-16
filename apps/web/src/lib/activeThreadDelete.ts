@@ -22,7 +22,7 @@ import { newCommandId } from "./utils";
 // async user action, so the chunk is fetched on demand instead. The import is
 // awaited (never fire-and-forget) so disposal cannot race the rest of the delete
 // sequence, and the resolved module is cached by the module system afterwards.
-async function disposeThreadTerminalRuntimes(threadId: ThreadId): Promise<void> {
+export async function disposeThreadTerminalRuntimes(threadId: ThreadId): Promise<void> {
   try {
     const { terminalRuntimeRegistry } =
       await import("../components/terminal/terminalRuntimeRegistry");

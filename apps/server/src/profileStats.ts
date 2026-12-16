@@ -6,6 +6,7 @@
 // and every query here merges live projections with those archived aggregates.
 // Layer: server stats query service (SqlClient + ServerConfig).
 
+import { threadEventSequences } from "./persistence/threadEventSequences.ts";
 import nodePath from "node:path";
 
 import type {
@@ -601,7 +602,8 @@ export function turnModelSelectionCte(
     ? sql`${scope.threadId}`
     : sql.literal("json_extract(e.payload_json, '$.threadId')");
   const eventThreadScope = scope
-    ? sql`AND COALESCE(json_extract(e.payload_json, '$.threadId'), e.stream_id) = ${scope.threadId}`
+    ? sql`AND e.sequence IN (${threadEventSequences(sql, scope.threadId)})
+          AND COALESCE(json_extract(e.payload_json, '$.threadId'), e.stream_id) = ${scope.threadId}`
     : sql.literal("");
   return sql`
     SELECT

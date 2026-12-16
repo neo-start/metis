@@ -14,6 +14,7 @@ import type {
   OrchestrationCommand,
   OrchestrationEvent,
   OrchestrationReadModel,
+  ThreadId,
 } from "@synara/contracts";
 import { ServiceMap } from "effect";
 import type { Effect, Scope, Stream } from "effect";
@@ -149,8 +150,11 @@ export interface OrchestrationEngineShape {
   /**
    * Reload the command-facing read model from projection tables after
    * maintenance code mutates projection state outside the command queue.
+   * A committed single-thread purge only drops its already deleted entry.
    */
-  readonly refreshCommandReadModel: () => Effect.Effect<
+  readonly refreshCommandReadModel: (
+    purgedThreadId?: ThreadId,
+  ) => Effect.Effect<
     OrchestrationReadModel,
     OrchestrationDispatchError | ProjectionRepositoryError,
     never

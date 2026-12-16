@@ -856,6 +856,84 @@ describe("OrchestrationEngine", () => {
     await system.dispose();
   });
 
+  it("removes exactly the confirmed project threads atomically and replays the receipt once", async () => {
+    const system = await createOrchestrationSystem();
+    const { engine } = system;
+    const projectId = asProjectId("remove-project");
+    const ids = ["one", "two"].map((id) => ThreadId.makeUnsafe(id));
+    const createdAt = now();
+    let index = 0;
+    const commandId = () => CommandId.makeUnsafe(`remove-project-${++index}`);
+    try {
+      await system.run(
+        engine.dispatch({
+          type: "project.create",
+          commandId: commandId(),
+          projectId,
+          title: "Test",
+          workspaceRoot: "/tmp/remove-project",
+          defaultModelSelection: null,
+          createdAt,
+        }),
+      );
+      for (const threadId of ids) {
+        await system.run(
+          engine.dispatch({
+            type: "thread.create",
+            commandId: commandId(),
+            projectId,
+            threadId,
+            title: "Test",
+            modelSelection: { provider: "codex", model: "gpt-5-codex" },
+            interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+            runtimeMode: "approval-required",
+            branch: null,
+            worktreePath: null,
+            createdAt,
+          }),
+        );
+      }
+      expect((await system.run(engine.refreshCommandReadModel(ids[0]!))).threads).toHaveLength(2);
+      const remove = { type: "project.delete" as const, projectId };
+      await expect(
+        system.run(engine.dispatch({ ...remove, commandId: commandId() })),
+      ).rejects.toThrow(/still has/);
+      for (const expectedThreadIds of [
+        ids.slice(1),
+        [ids[0]!, ids[0]!],
+        [ids[0]!, ThreadId.makeUnsafe("other")],
+      ]) {
+        await expect(
+          system.run(engine.dispatch({ ...remove, commandId: commandId(), expectedThreadIds })),
+        ).rejects.toThrow(/threads changed/);
+      }
+      expect(
+        (await system.run(engine.getReadModel())).threads.filter((t) => !t.deletedAt),
+      ).toHaveLength(2);
+      const confirmed = { ...remove, commandId: commandId(), expectedThreadIds: ids };
+      const receipt = await system.run(engine.dispatch(confirmed));
+      expect(await system.run(engine.dispatch(confirmed))).toEqual(receipt);
+      const events = Array.from(await system.run(Stream.runCollect(engine.readEvents(0))));
+      expect(events.map((e) => e.type)).toEqual([
+        "project.created",
+        "thread.created",
+        "thread.created",
+        "thread.deleted",
+        "thread.deleted",
+        "project.deleted",
+      ]);
+      expect(events.at(-1)?.sequence).toEqual(receipt.sequence);
+      const afterPurge = await system.run(engine.refreshCommandReadModel(ids[0]!));
+      expect(afterPurge.threads.map((t) => t.id)).toEqual([ids[1]]);
+      expect(afterPurge.snapshotSequence).toEqual(receipt.sequence);
+      expect(
+        (await system.run(engine.getReadModel())).projects.filter((p) => !p.deletedAt),
+      ).toHaveLength(0);
+    } finally {
+      await system.dispose();
+    }
+  });
+
   it("replays append-only events from sequence", async () => {
     const system = await createOrchestrationSystem();
     const { engine } = system;

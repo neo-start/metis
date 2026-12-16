@@ -131,8 +131,8 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  const refreshCommandReadModelAfterPurge = (threadId: string) =>
-    orchestrationEngine.refreshCommandReadModel().pipe(
+  const refreshCommandReadModelAfterPurge = (threadId?: ThreadId) =>
+    orchestrationEngine.refreshCommandReadModel(threadId).pipe(
       Effect.asVoid,
       Effect.catchCause((cause) => {
         if (Cause.hasInterruptsOnly(cause)) {
@@ -341,7 +341,7 @@ const make = Effect.gen(function* () {
               }),
             ),
             Effect.tap((purgedCount) =>
-              purgedCount > 0 ? refreshCommandReadModelAfterPurge("startup-sweep") : Effect.void,
+              purgedCount > 0 ? refreshCommandReadModelAfterPurge() : Effect.void,
             ),
             Effect.flatMap((purgedCount) =>
               purgedCount > 0

@@ -4,9 +4,9 @@
  *
  * @module SqliteClient
  */
-import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { openSqliteStatements, type SqliteQuery } from "./sqliteStatements.ts";
+import { openSqliteWorker } from "./sqliteWorkerClient.ts";
 
-import * as Cache from "effect/Cache";
 import * as Config from "effect/Config";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -74,9 +74,8 @@ const checkNodeSqliteCompat = () => {
   return Effect.void;
 };
 
-const makeWithDatabase = (
+const make = (
   options: SqliteClientConfig,
-  openDatabase: () => DatabaseSync,
 ): Effect.Effect<Client.SqlClient, never, Scope.Scope | Reactivity.Reactivity> =>
   Effect.gen(function* () {
     yield* checkNodeSqliteCompat();
@@ -88,89 +87,58 @@ const makeWithDatabase = (
 
     const makeConnection = Effect.gen(function* () {
       const scope = yield* Effect.scope;
-      const db = openDatabase();
-      yield* Scope.addFinalizer(
-        scope,
-        Effect.sync(() => db.close()),
-      );
-
-      const statementReaderCache = new WeakMap<StatementSync, boolean>();
-      const hasRows = (statement: StatementSync): boolean => {
-        const cached = statementReaderCache.get(statement);
-        if (cached !== undefined) {
-          return cached;
-        }
-        const value = statement.columns().length > 0;
-        statementReaderCache.set(statement, value);
-        return value;
+      const settings = {
+        filename: options.filename,
+        readOnly: options.readonly ?? false,
+        allowExtension: options.allowExtension ?? false,
+        cacheSize: options.prepareCacheSize ?? 200,
+        cacheTtlMs: Duration.toMillis(
+          Duration.fromInputUnsafe(options.prepareCacheTTL ?? Duration.minutes(10)),
+        ),
       };
-
-      const prepareCache = yield* Cache.make({
-        capacity: options.prepareCacheSize ?? 200,
-        timeToLive: options.prepareCacheTTL ?? Duration.minutes(10),
-        lookup: (sql: string) =>
-          Effect.try({
-            try: () => db.prepare(sql),
-            catch: (cause) => new SqlError({ cause, message: "Failed to prepare statement" }),
-          }),
+      // Keep in-memory fixtures cheap. Every file-backed statement, including
+      // migrations, executes on the same worker and uses the same transaction.
+      const failure = (cause: unknown) =>
+        new SqlError({ cause, message: "Failed to execute statement" });
+      const execute = yield* Effect.gen(function* () {
+        if (options.filename === ":memory:") {
+          const db = openSqliteStatements(settings);
+          yield* Scope.addFinalizer(scope, Effect.sync(db.close));
+          return (query: SqliteQuery) =>
+            Effect.try({ try: () => db.execute(query), catch: failure });
+        }
+        const worker = openSqliteWorker(settings);
+        yield* Scope.addFinalizer(scope, Effect.promise(worker.close));
+        // Do not return a transaction permit to another caller mid-statement.
+        return (query: SqliteQuery) =>
+          Effect.tryPromise({
+            try: () => worker.execute(query),
+            catch: failure,
+          }).pipe(Effect.uninterruptible);
       });
 
-      const runStatement = (
-        statement: StatementSync,
+      const run = (
+        sql: string,
         params: ReadonlyArray<unknown>,
-        raw: boolean,
+        mode: SqliteQuery["mode"] = "rows",
       ) =>
         Effect.withFiber<ReadonlyArray<any>, SqlError>((fiber) => {
-          statement.setReadBigInts(Boolean(ServiceMap.get(fiber.services, Client.SafeIntegers)));
-          try {
-            if (hasRows(statement)) {
-              return Effect.succeed(statement.all(...(params as any)));
-            }
-            const result = statement.run(...(params as any));
-            return Effect.succeed(raw ? (result as unknown as ReadonlyArray<any>) : []);
-          } catch (cause) {
-            return Effect.fail(new SqlError({ cause, message: "Failed to execute statement" }));
-          }
+          const bigInts = Boolean(ServiceMap.get(fiber.services, Client.SafeIntegers));
+          return execute({ sql, params, mode, bigInts });
         });
-
-      const run = (sql: string, params: ReadonlyArray<unknown>, raw = false) =>
-        Effect.flatMap(Cache.get(prepareCache, sql), (s) => runStatement(s, params, raw));
-
-      const runValues = (sql: string, params: ReadonlyArray<unknown>) =>
-        Effect.acquireUseRelease(
-          Cache.get(prepareCache, sql),
-          (statement) =>
-            Effect.try({
-              try: () => {
-                if (hasRows(statement)) {
-                  statement.setReturnArrays(true);
-                  // Safe to cast to array after we've setReturnArrays(true)
-                  return statement.all(...(params as any)) as unknown as ReadonlyArray<
-                    ReadonlyArray<unknown>
-                  >;
-                }
-                statement.run(...(params as any));
-                return [];
-              },
-              catch: (cause) => new SqlError({ cause, message: "Failed to execute statement" }),
-            }),
-          (statement) =>
-            Effect.sync(() => {
-              if (hasRows(statement)) {
-                statement.setReturnArrays(false);
-              }
-            }),
-        );
 
       return identity<Connection>({
         execute(sql, params, rowTransform) {
           return rowTransform ? Effect.map(run(sql, params), rowTransform) : run(sql, params);
         },
         executeRaw(sql, params) {
-          return run(sql, params, true);
+          return run(sql, params, "raw");
         },
         executeValues(sql, params) {
-          return runValues(sql, params);
+          return run(sql, params, "values") as Effect.Effect<
+            ReadonlyArray<ReadonlyArray<unknown>>,
+            SqlError
+          >;
         },
         executeUnprepared(sql, params, rowTransform) {
           const effect = run(sql, params ?? []);
@@ -185,8 +153,10 @@ const makeWithDatabase = (
     const semaphore = yield* Semaphore.make(1);
     const connection = yield* makeConnection;
 
-    const acquirer = semaphore.withPermits(1)(Effect.succeed(connection));
-    const transactionAcquirer = Effect.uninterruptibleMask((restore) => {
+    // A statement can now suspend between acquisition and completion. Hold the
+    // permit for its whole scope just as we do for a transaction. Nested SQL
+    // inside a transaction reuses its connection through Client.make.
+    const acquirer = Effect.uninterruptibleMask((restore) => {
       const fiber = Fiber.getCurrent()!;
       const scope = ServiceMap.getUnsafe(fiber.services, Scope.Scope);
       return Effect.as(
@@ -200,7 +170,6 @@ const makeWithDatabase = (
     return yield* Client.make({
       acquirer,
       compiler,
-      transactionAcquirer,
       spanAttributes: [
         ...(options.spanAttributes ? Object.entries(options.spanAttributes) : []),
         [ATTR_DB_SYSTEM_NAME, "sqlite"],
@@ -209,34 +178,8 @@ const makeWithDatabase = (
     });
   });
 
-const make = (
-  options: SqliteClientConfig,
-): Effect.Effect<Client.SqlClient, never, Scope.Scope | Reactivity.Reactivity> =>
-  makeWithDatabase(
-    options,
-    () =>
-      new DatabaseSync(options.filename, {
-        readOnly: options.readonly ?? false,
-        allowExtension: options.allowExtension ?? false,
-      }),
-  );
-
-const makeMemory = (
-  config: SqliteMemoryClientConfig = {},
-): Effect.Effect<Client.SqlClient, never, Scope.Scope | Reactivity.Reactivity> =>
-  makeWithDatabase(
-    {
-      ...config,
-      filename: ":memory:",
-      readonly: false,
-    },
-    () => {
-      const database = new DatabaseSync(":memory:", {
-        allowExtension: config.allowExtension ?? false,
-      });
-      return database;
-    },
-  );
+const makeMemory = (options: SqliteMemoryClientConfig) =>
+  make({ ...options, filename: ":memory:" });
 
 export const layerConfig = (
   config: Config.Wrap<SqliteClientConfig>,

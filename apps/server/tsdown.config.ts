@@ -24,6 +24,7 @@ const migrationRuntimeSourceDigest = createHash("sha256")
 export default defineConfig({
   entry: [
     "src/index.ts",
+    "src/sqliteWorker.ts",
     "src/restoreMigrationBackup.ts",
     "src/runtimeDependencySmoke.ts",
     "src/persistentProviderHostMain.ts",

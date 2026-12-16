@@ -1856,6 +1856,7 @@ export default function Sidebar() {
     confirmAndArchiveThread,
     archiveAllThreadsInProject,
     deleteProjectThreads,
+    finishProjectRemoval,
   } = useSidebarThreadActions({
     activeSplitView,
     appSettings,
@@ -3558,6 +3559,7 @@ export default function Sidebar() {
     },
     [keybindings],
   );
+  const removingProjects = useRef(new Set<ProjectId>());
   const handleProjectContextMenuAction = useCallback(
     async (projectId: ProjectId, clicked: ProjectContextMenuId) => {
       setProjectContextMenuState(null);
@@ -3623,51 +3625,43 @@ export default function Sidebar() {
       }
       if (clicked !== "delete") return;
 
-      const projectThreads = sidebarThreads.filter((thread) => thread.projectId === projectId);
-      const confirmed = await api.dialogs.confirm(
-        projectThreads.length > 0
+      if (removingProjects.current.has(projectId)) return;
+      removingProjects.current.add(projectId);
+      const threadIds = sidebarThreads
+        .filter((thread) => thread.projectId === projectId)
+        .map((thread) => thread.id);
+      const confirmMessage =
+        threadIds.length > 0
           ? [
               `Remove project "${project.name}"?`,
-              `This will delete ${projectThreads.length} ${pluralize(projectThreads.length, "thread")} in this folder and remove the project.`,
+              `This will delete ${threadIds.length} ${pluralize(threadIds.length, "thread")} in this folder and remove the project.`,
             ].join("\n")
-          : `Remove project "${project.name}"?`,
-      );
-      if (!confirmed) return;
-
-      // Nested function so the `try` body stays free of value blocks — see the comment on
-      // `runAddProject` above for why React Compiler requires this shape.
+          : `Remove project "${project.name}"?`;
       const runRemoveProject = async () => {
-        // `project.delete` refuses non-empty folders, so `Remove` clears threads first.
-        const deletionResult = await deleteProjectThreads(projectId, {
-          confirmMessage: null,
-          showEmptyToast: false,
-          showResultToast: false,
-          worktreeCleanupMode: "skip",
+        if (!(await api.dialogs.confirm(confirmMessage))) return;
+        const progress = toastManager.add({
+          type: "loading",
+          title: `Removing "${project.name}"…`,
+          timeout: 0,
         });
-        if (deletionResult === null) {
-          return;
-        }
-        if (deletionResult.failureCount > 0) {
-          toastManager.add({
-            type: "error",
-            title: `Failed to remove "${project.name}"`,
-            description: `Could not delete ${deletionResult.failureCount} ${pluralize(deletionResult.failureCount, "thread")} in "${project.name}".`,
+        try {
+          await deleteProjectFromClient({
+            api: api.orchestration,
+            projectId,
+            expectedThreadIds: threadIds,
+            removeDeletedProjectFromClientState,
           });
-          return;
+        } finally {
+          toastManager.close(progress);
         }
-
-        await deleteProjectFromClient({
-          api: api.orchestration,
-          projectId,
-          removeDeletedProjectFromClientState,
-        });
         clearProjectDraftThreads(projectId);
+        finishProjectRemoval(projectId, threadIds);
         toastManager.add({
           type: "success",
           title: `Removed "${project.name}"`,
           description:
-            deletionResult.deletedCount > 0
-              ? `Deleted ${deletionResult.deletedCount} ${pluralize(deletionResult.deletedCount, "thread")} and removed the project.`
+            threadIds.length > 0
+              ? `Deleted ${threadIds.length} ${pluralize(threadIds.length, "thread")} and removed the project.`
               : "Project removed.",
         });
       };
@@ -3682,6 +3676,8 @@ export default function Sidebar() {
           title: `Failed to remove "${project.name}"`,
           description: message,
         });
+      } finally {
+        removingProjects.current.delete(projectId);
       }
     },
     [
@@ -3689,6 +3685,7 @@ export default function Sidebar() {
       clearProjectDraftThreads,
       copyPathToClipboard,
       deleteProjectThreads,
+      finishProjectRemoval,
       handleOpenProjectRunServer,
       handleStopProjectRun,
       navigate,

@@ -447,6 +447,9 @@ const makeOrchestrationEngine = Effect.gen(function* () {
         }
         return { probeFailed: false, highWaterSequence, lagByProjector, missingProjectors };
       }).pipe(
+        // The health endpoint must answer within the desktop probe budget
+        // even while maintenance owns the SQLite connection.
+        Effect.timeout("500 millis"),
         Effect.catch(() =>
           Effect.succeed({
             probeFailed: true,
@@ -1385,8 +1388,24 @@ const makeOrchestrationEngine = Effect.gen(function* () {
   // code should use ProjectionSnapshotQuery directly instead of depending on
   // the command engine to own a hydrated read model.
   const getReadModel = () => Effect.sync(() => commandReadModel);
-  const refreshCommandReadModel: OrchestrationEngineShape["refreshCommandReadModel"] = () =>
-    maintenanceLock.withPermits(1)(refreshCommandReadModelFromProjectionState);
+  const refreshCommandReadModel: OrchestrationEngineShape["refreshCommandReadModel"] = (
+    purgedThreadId,
+  ) =>
+    maintenanceLock.withPermits(1)(
+      purgedThreadId === undefined
+        ? refreshCommandReadModelFromProjectionState
+        : Effect.sync(() => {
+            // project.delete can produce many cleanup events. Keep the latest
+            // command cursor and any unrelated commands committed since purge.
+            const threads = commandReadModel.threads.filter(
+              (thread) => thread.id !== purgedThreadId || thread.deletedAt === null,
+            );
+            if (threads.length !== commandReadModel.threads.length) {
+              commandReadModel = { ...commandReadModel, threads };
+            }
+            return commandReadModel;
+          }),
+    );
 
   const dispatch: OrchestrationEngineShape["dispatch"] = (command, context) =>
     Effect.gen(function* () {

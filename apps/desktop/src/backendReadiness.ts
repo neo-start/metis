@@ -111,3 +111,58 @@ export async function waitForHttpReady(
     await delay(intervalMs, signal);
   }
 }
+
+// An attached service can still be finishing maintenance. Keep one bounded
+// retry window and recheck ownership before waiting on the same port again.
+export async function waitForSharedBackend(
+  origin: string,
+  options: {
+    wait: typeof waitForHttpReady;
+    stillOwned: () => boolean;
+    onRetry: () => void;
+  },
+): Promise<void> {
+  const readiness: WaitForHttpReadyOptions = {
+    path: "/health",
+    timeoutMs: 15_000,
+    isReady: async (response) =>
+      response.ok && ((await response.json()) as { startupReady?: boolean }).startupReady === true,
+  };
+  try {
+    await options.wait(origin, readiness);
+  } catch (error) {
+    if (isBackendReadinessAborted(error) || !options.stillOwned()) throw error;
+    options.onRetry();
+    await options.wait(origin, {
+      ...readiness,
+      intervalMs: 1000,
+      requestTimeoutMs: 3000,
+      timeoutMs: 180_000,
+    });
+  }
+  if (!options.stillOwned()) throw new Error("Metis service changed during startup. Reopen Metis.");
+}
+
+// A live HTTP listener can still be waiting for the SQLite connection. Retry
+// only the idempotent session lookup, never the single-use pairing exchange.
+export async function readSharedSession(
+  fetchSession: (signal: AbortSignal) => Promise<Response>,
+  stopped: () => boolean,
+): Promise<boolean> {
+  for (let attempt = 0; ; attempt++) {
+    if (stopped()) throw new BackendReadinessAbortedError();
+    try {
+      const response = await fetchSession(AbortSignal.timeout(10_000));
+      if (response.ok) {
+        const state = (await response.json()) as { authenticated?: boolean };
+        return state.authenticated === true;
+      }
+      if (response.status < 500) break;
+    } catch (error) {
+      if (attempt >= 2) throw error;
+    }
+    if (attempt >= 2) break;
+    await delay(500 * (attempt + 1), undefined);
+  }
+  throw new Error("Shared service authentication is unavailable.");
+}
