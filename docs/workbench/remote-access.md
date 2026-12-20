@@ -22,7 +22,9 @@ npm run metis:serve
 
 浏览器页面关闭后服务继续运行。`metis:serve` 默认以前台方式运行，Ctrl+C 会让后端正常结束任务和子进程；加 `-- --background` 可独立在后台运行，默认 `npm run metis` 也采用后台模式。使用 `npm run metis -- --stop-background` 显式停止后台。重开浏览器可使用已授权会话。`.agent-workbench/metis-service.json` 只记录进程、时间、地址和数据目录，不含凭据；后台控制凭据单独保存在仅当前用户可读的文件中。
 
-较大的工作区启动时需要恢复历史运行状态；启动器最多等待后端 3 分钟，外层后台启动命令再预留 15 秒。健康检查就绪且本次后端生成配对链接后才打开桌面。如果超时，检查 `.agent-workbench/metis-background.log`，保留原数据和数据库锁，不要清空工作区。
+macOS 首次执行 `npm run metis` 生成桌面应用后，可将 Finder 启动器指向 `scripts/open-metis-macos.sh`。请在启动器的 `PATH` 中提供本机 Node.js 和项目指定版本的 Bun。脚本读取桌面保存的工作区，启动或复用共享服务，等服务就绪再打开已有应用。重启电脑后首次点击也走这条路径，无需设置登录项。直接打开隐藏的 Electron 应用会跳过服务准备步骤。
+
+较大的工作区启动时需要恢复历史运行状态。启动器最多等待后端 10 分钟，外层后台启动命令再预留 15 秒。健康检查就绪且本次后端生成配对链接后才打开桌面。如果超时，检查 `.agent-workbench/metis-background.log`，保留原数据和数据库锁，不要清空工作区。
 
 ## 配置公网入口
 
