@@ -1,5 +1,12 @@
 # Metis agent instructions
 
+## Keep each PR within the current session's tickets (2026-12-21)
+
+- **A PR may contain only work for tickets the user assigned to this session. Never include another session's ticket changes.** This applies to new PRs and to every push that updates an existing PR.
+- Before pushing or opening or updating a PR, check the destination branch and any existing PR. Review every commit and the full diff from the current target branch's merge base to the proposed head, including changes already on the remote branch. A clean latest commit alone cannot establish PR scope.
+- If the branch or PR includes another session's work, do not push to it or expand the PR to cover extra tickets. Preserve that work and use an authorized, isolated branch based on the target branch. If branch rules prevent isolation, report the conflict and ask for the specific permission needed. This rule takes precedence over automatic push instructions.
+- After pushing, verify the remote PR's commits and changed files against this session's tickets before reporting completion.
+
 ## Fork rules (2026-09-23)
 
 - The user authorized this independent project under `~/Stars/agent-workbench` and explicitly requested maximum practical reuse of T3 Code and Synara source. Search both upstream implementations before writing a replacement. Preserve licenses; record source paths, commit hashes and adaptations in `THIRD_PARTY_NOTICES.md` and `docs/workbench/upstream.json`.
