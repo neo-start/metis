@@ -23,6 +23,11 @@ Synara is a multi-provider coding-agent workspace with web, server, CLI, and des
 ## Coding Principles
 
 - **Prioritize observability and engineering simplicity.** Choose the simplest design that keeps failures easy to diagnose. When protecting sensitive data, limit redaction or suppression to what the privacy requirements demand and preserve unrelated diagnostics.
+- **Fix problems at their source.** Identify the authoritative definition or mechanism that owns the behavior. Prefer correcting it directly. Avoid downstream overrides, duplicated configuration, special-case lists, and compensating patches.
+- **Justify every increase in complexity.** Before introducing a dependency, database table, migration, cache, abstraction, or configuration option, establish why existing mechanisms cannot satisfy the current requirements. Avoid speculative infrastructure and premature generalization.
+- **Keep changes minimal and focused.** Preserve existing names, interfaces, and code organization whenever possible. Avoid unrelated renaming, formatting changes, and opportunistic refactoring. Every changed line should serve the current task.
+- **Write code for human readers.** Keep related logic together, separate independent steps with blank lines, and organize code in a natural reading order. Avoid unnecessary fragmentation into small functions that must be read together.
+- **Respect the agreed scope.** Implement the smallest complete solution that satisfies the user's requirements. Preserve unaffected behavior. Report adjacent improvement opportunities separately without silently expanding the task.
 - **Initialize every variable at declaration.** Choose an initial value that represents its actual starting state. If the value is computed later, declare the variable where that value becomes available.
 - **No hardcoding.** Do not hardcode product copy, translations, search synonyms, environment-specific configuration, or copies of business metadata in consuming code. Reuse existing locale keys, domain definitions, registries, and configuration.
 - Feature and settings labels, routes, enums, and theme values must come from their owning source of truth. Search and navigation must use those definitions and resource titles, not maintain parallel multilingual alias tables.
@@ -36,6 +41,9 @@ Synara is a multi-provider coding-agent workspace with web, server, CLI, and des
 
 ## Contracts and ownership
 
+- **Keep shared infrastructure domain-agnostic.** Business-specific rules belong in their owning domain modules. Use existing contracts and extension points to integrate them. Avoid embedding domain-specific decisions in generic runners, schedulers, and orchestration layers.
+- **Treat model context as a limited resource.** Keep prompts and tool descriptions concise, reusable, and capability-oriented. Inject shared instructions only when relevant and once per request. Avoid repeating rules or turning individual examples into universal instructions.
+- **Enforce deterministic constraints in code.** Permissions, approvals, spending limits, input validation, and other mandatory constraints must be enforced at execution boundaries. Never rely solely on model compliance.
 - Keep cross-process schemas in `packages/contracts`; do not introduce runtime orchestration there. Shared runtime utilities belong in `packages/shared` with explicit subpath exports, not a barrel index.
 - Provider adapters own provider-specific protocol behavior. Do not assume every provider is Codex or supports the same model, effort, approval, or session capabilities; consult current contracts and provider implementations.
 - Keep executable resolution, Windows shell/argument handling, process creation, and teardown behind the shared platform/process boundaries. Preserve the dependency patches used by that runtime; a source-level test does not prove packaged Windows behavior.
@@ -76,3 +84,15 @@ Run `bun run windows-runtime:check` for platform/process-boundary changes and `b
 Finish the authorized scope, synchronize affected documentation, and report actual checks, failures, and unverified platform/runtime behavior. Do not equate mocks with live provider success or a local build with a signed release. Publishing, production operations, and changes to provider/model choices require the corresponding task authorization.
 
 Keep personal model rankings, pricing assumptions, and machine-specific wrapper recipes in operator configuration rather than shared project policy. Honor explicit operator model restrictions; do not use Haiku.
+
+### Before completing a change
+
+Review the applicable items internally. Report relevant findings and verification gaps without repeating the checklist.
+
+- Is the underlying cause addressed at its source?
+- Can any added code, dependency, abstraction, or state be removed without compromising the requirements?
+- Does every change belong to the current task?
+- Are existing architectural and ownership boundaries preserved?
+- Have the intended behavior and unaffected scenarios been verified?
+- For optimizations, is there a comparable baseline and measured result?
+- Do the ticket, implementation, documentation, and PR description reflect the latest agreed requirements?
