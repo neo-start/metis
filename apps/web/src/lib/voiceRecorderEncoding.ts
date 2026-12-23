@@ -103,7 +103,7 @@ export function encodeVoiceRecordingWav(
   };
 }
 
-function writeWavHeader(view: DataView, sampleCount: number, sampleRateHz: number): void {
+export function writeWavHeader(view: DataView, sampleCount: number, sampleRateHz: number): void {
   writeAscii(view, 0, "RIFF");
   view.setUint32(4, 36 + sampleCount * 2, true);
   writeAscii(view, 8, "WAVE");

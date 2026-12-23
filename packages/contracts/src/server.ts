@@ -14,6 +14,10 @@ import { ServerSettingsPatch, ServerSettingsView } from "./settings";
 import { ExecutionEnvironmentDescriptor } from "./environment";
 import { AutomationCompletionPolicy, AutomationMode, AutomationSchedule } from "./automation";
 
+/** Capture is checkpointed locally; the provider receives bounded segments. */
+export const VOICE_RECORDING_MAX_DURATION_MS = 60 * 60 * 1_000;
+export const VOICE_RECORDING_SAMPLE_RATE_HZ = 24_000;
+export const SERVER_VOICE_TRANSCRIPTION_MAX_DURATION_MS = 120_000;
 export const SERVER_VOICE_TRANSCRIPTION_MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 const SERVER_VOICE_TRANSCRIPTION_MAX_AUDIO_BASE64_CHARS = 14_000_000;
 
@@ -378,7 +382,9 @@ export const ServerVoiceTranscriptionInput = Schema.Struct({
   threadId: Schema.optional(ThreadId),
   mimeType: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
   sampleRateHz: NonNegativeInt,
-  durationMs: NonNegativeInt,
+  durationMs: PositiveInt.check(
+    Schema.isLessThanOrEqualTo(SERVER_VOICE_TRANSCRIPTION_MAX_DURATION_MS),
+  ),
   audioBase64: TrimmedNonEmptyString.check(
     Schema.isMaxLength(SERVER_VOICE_TRANSCRIPTION_MAX_AUDIO_BASE64_CHARS),
   ),
@@ -386,7 +392,8 @@ export const ServerVoiceTranscriptionInput = Schema.Struct({
 export type ServerVoiceTranscriptionInput = typeof ServerVoiceTranscriptionInput.Type;
 
 export const ServerVoiceTranscriptionResult = Schema.Struct({
-  text: TrimmedNonEmptyString,
+  // A successfully transcribed silence segment has no text.
+  text: Schema.String,
 });
 export type ServerVoiceTranscriptionResult = typeof ServerVoiceTranscriptionResult.Type;
 

@@ -179,3 +179,14 @@ The dock file-tree divider adapts T3 Code’s `apps/web/src/hooks/useResizeDrag.
 ## Project removal and SQLite execution
 
 Metis adapts the ordered removal of threads and their project from T3 Code's `apps/server/src/orchestration/decider.ts` at `f5ef0ddb90a8c36584e181b1913e7b8a5df30ffc`. It requires the confirmed list of threads to match the current project. The changes build on Synara's `apps/web/src/hooks/useSidebarThreadActions.ts`, `apps/server/src/profileStatsArchive.ts` and `apps/server/src/persistence/NodeSqliteClient.ts` reviewed at `ec3b1f6ef9c2f656f26dd9711339fe1265d8cb5c`. Metis retains one SQLite connection, adds indexed lookups for legacy payloads and runs file-backed Node queries in a worker.
+
+## Long voice notes
+
+Long voice notes (2026-12-23) extend the existing recorder and composer at local base
+`db2574fe7d2a48575a44518403b59cf0ac022a3c`, reusing `voiceRecorderEncoding.ts`,
+`indexedDb.ts`, `browserDownload.ts` and the existing recorder controls.
+The pinned Synara recorder at `ec3b1f6ef9c2f656f26dd9711339fe1265d8cb5c`
+was read remotely and matches the existing capture baseline. The configured T3
+checkout and Git object are absent locally; its remote tree request timed out.
+No additional third-party implementation or dependency was imported. Source paths
+and adaptations are recorded in `docs/workbench/upstream.json`.

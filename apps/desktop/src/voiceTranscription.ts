@@ -10,10 +10,15 @@ import type {
   ServerVoiceTranscriptionInput,
   ServerVoiceTranscriptionResult,
 } from "@synara/contracts";
-import { SERVER_VOICE_TRANSCRIPTION_MAX_AUDIO_BYTES } from "@synara/contracts";
+import {
+  SERVER_VOICE_TRANSCRIPTION_MAX_AUDIO_BYTES,
+  SERVER_VOICE_TRANSCRIPTION_MAX_DURATION_MS,
+  VOICE_RECORDING_SAMPLE_RATE_HZ,
+} from "@synara/contracts";
 import {
   CHATGPT_VOICE_TRANSCRIPTION_URL,
   requestChatGptVoiceTranscription,
+  readChatGptVoiceTranscriptionText,
 } from "@synara/shared/chatGptVoiceTranscription";
 import {
   decodeOutboundJson,
@@ -21,8 +26,6 @@ import {
   type OutboundHttpResponse,
 } from "@synara/shared/outboundHttp";
 import { SERVER_TRANSCRIBE_VOICE_CHANNEL } from "./ipcChannels";
-
-const MAX_VOICE_DURATION_MS = 120_000;
 
 // --- Input validation ------------------------------------------------------
 
@@ -43,18 +46,20 @@ function isLikelyWavBuffer(buffer: Buffer): boolean {
   );
 }
 
-function decodeDesktopVoiceAudio(input: ServerVoiceTranscriptionInput): Buffer {
+export function decodeDesktopVoiceAudio(input: ServerVoiceTranscriptionInput): Buffer {
   if (input.mimeType !== "audio/wav") {
     throw new Error("Only WAV audio is supported for voice transcription.");
   }
-  if (input.sampleRateHz !== 24_000) {
+  if (input.sampleRateHz !== VOICE_RECORDING_SAMPLE_RATE_HZ) {
     throw new Error("Voice transcription requires 24 kHz mono WAV audio.");
   }
-  if (input.durationMs <= 0) {
-    throw new Error("Voice messages must include a positive duration.");
+  if (!Number.isFinite(input.durationMs) || input.durationMs <= 0) {
+    throw new Error("Voice transcription segments must include a finite positive duration.");
   }
-  if (input.durationMs > MAX_VOICE_DURATION_MS) {
-    throw new Error("Voice messages are limited to 120 seconds.");
+  if (input.durationMs > SERVER_VOICE_TRANSCRIPTION_MAX_DURATION_MS) {
+    throw new Error(
+      `Voice transcription segments are limited to ${SERVER_VOICE_TRANSCRIPTION_MAX_DURATION_MS / 1_000} seconds.`,
+    );
   }
 
   const normalizedBase64 = normalizeVoiceBase64(input.audioBase64);
@@ -67,7 +72,9 @@ function decodeDesktopVoiceAudio(input: ServerVoiceTranscriptionInput): Buffer {
     throw new Error("The recorded audio could not be decoded.");
   }
   if (audioBuffer.length > SERVER_VOICE_TRANSCRIPTION_MAX_AUDIO_BYTES) {
-    throw new Error("Voice messages are limited to 10 MB.");
+    throw new Error(
+      `Voice transcription segments are limited to ${SERVER_VOICE_TRANSCRIPTION_MAX_AUDIO_BYTES / (1024 * 1024)} MB.`,
+    );
   }
   if (!isLikelyWavBuffer(audioBuffer)) {
     throw new Error("The recorded audio is not a valid WAV file.");
@@ -268,12 +275,7 @@ async function transcribeVoiceViaDesktopBridge(
     text?: unknown;
     transcript?: unknown;
   };
-  const text = readNonEmptyString(payload.text) ?? readNonEmptyString(payload.transcript);
-  if (!text) {
-    throw new Error("The transcription response did not include any text.");
-  }
-
-  return { text };
+  return { text: readChatGptVoiceTranscriptionText(payload) };
 }
 
 export function registerDesktopVoiceTranscriptionHandler(): void {

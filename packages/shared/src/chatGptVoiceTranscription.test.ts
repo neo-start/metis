@@ -7,6 +7,7 @@ import {
   CHATGPT_VOICE_TRANSCRIPTION_URL,
   prewarmChatGptVoiceTranscriptionConnection,
   requestChatGptVoiceTranscription,
+  readChatGptVoiceTranscriptionText,
 } from "./chatGptVoiceTranscription";
 import { outboundHttp } from "./outboundHttp";
 
@@ -59,11 +60,32 @@ describe("prewarmChatGptVoiceTranscriptionConnection", () => {
     expect(request).toHaveBeenCalledWith(
       expect.objectContaining({
         method: "POST",
+        policy: expect.objectContaining({ timeoutMs: 120_000, maxConcurrent: 2 }),
         headers: expect.objectContaining({
           Authorization: "Bearer test-token",
           "User-Agent": expect.stringContaining("Mozilla/5.0"),
         }),
       }),
     );
+  });
+});
+
+describe("voice transcript result decoding", () => {
+  it.each([
+    { text: "" },
+    { text: "  " },
+    { transcript: "" },
+    { text: "", transcript: "must not override silence" },
+  ])("accepts a silent segment: %s", (payload) => {
+    expect(readChatGptVoiceTranscriptionText(payload)).toBe("");
+  });
+  it.each([null, {}, { text: null }, { text: 123 }, { transcript: false }])(
+    "rejects a missing transcript: %s",
+    (payload) => {
+      expect(() => readChatGptVoiceTranscriptionText(payload)).toThrow("did not include any text");
+    },
+  );
+  it("trims nonempty text", () => {
+    expect(readChatGptVoiceTranscriptionText({ text: "  hello  " })).toBe("hello");
   });
 });

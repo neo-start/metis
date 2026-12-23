@@ -62,7 +62,7 @@ export function requestChatGptVoiceTranscription(input: {
     policy: {
       service: "chatgpt-voice-transcription",
       allowedOrigins: [new URL(CHATGPT_VOICE_TRANSCRIPTION_URL).origin],
-      timeoutMs: 30_000,
+      timeoutMs: 120_000,
       maxRequestBytes: MAX_MULTIPART_BYTES,
       maxResponseBytes: MAX_RESPONSE_BYTES,
       maxRedirects: 0,
@@ -80,4 +80,14 @@ export function requestChatGptVoiceTranscription(input: {
     body: multipart.body,
     ...(input.signal ? { signal: input.signal } : {}),
   });
+}
+
+/** Empty text is a successful silent segment; absent/non-string fields are invalid. */
+export function readChatGptVoiceTranscriptionText(payload: unknown): string {
+  if (typeof payload === "object" && payload !== null) {
+    const result = payload as { text?: unknown; transcript?: unknown };
+    if (typeof result.text === "string") return result.text.trim();
+    if (typeof result.transcript === "string") return result.transcript.trim();
+  }
+  throw new Error("The transcription response did not include any text.");
 }

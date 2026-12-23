@@ -402,5 +402,20 @@
       "apps/web/src/components/preview/RightPanelResizeHandle.tsx"
     ],
     "changes": "Adapt T3 pointer capture and the divider hit area for the right edge of the file tree. Use the editor's keyboard controls and double-click reset, and constrain the saved tree width to the space available in the dock."
+  },
+  "longVoiceNotes": {
+    "date": "2026-12-23",
+    "localBaseCommit": "db2574fe7d2a48575a44518403b59cf0ac022a3c",
+    "sources": [
+      "apps/web/src/lib/voiceRecorder.ts",
+      "apps/web/src/lib/voiceRecorderEncoding.ts",
+      "apps/web/src/lib/indexedDb.ts",
+      "apps/web/src/lib/browserDownload.ts",
+      "apps/web/src/components/chat/useComposerVoiceController.ts",
+      "apps/web/src/components/chat/ComposerVoiceRecorderBar.tsx"
+    ],
+    "changes": "Extend the existing recorder with bounded WAV checkpoints and local IndexedDB recovery. Reuse the existing WAV encoder, IndexedDB helpers, download helper and composer components. Transcribe one-hour recordings as bounded segments with resumable transcript checkpoints; keep the existing ChatGPT authentication and upload transport.",
+    "upstreamAvailability": "The pinned Synara voiceRecorder.ts was read remotely and matches the existing capture baseline. The configured T3 checkout and Git object are absent locally; the remote T3 recursive tree request did not finish within its timeout. No additional upstream code or dependencies imported.",
+    "reviewedSynaraCommit": "ec3b1f6ef9c2f656f26dd9711339fe1265d8cb5c"
   }
 }

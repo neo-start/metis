@@ -395,6 +395,7 @@ import { useChatWorkspaceSelection } from "./chat/useChatWorkspaceSelection";
 import { useComposerDiscovery } from "./chat/useComposerDiscovery";
 import { useComposerReferences } from "./chat/useComposerReferences";
 import { useComposerVoiceController } from "./chat/useComposerVoiceController";
+import { ComposerVoiceRecoveryPanel } from "./chat/ComposerVoiceRecorderBar";
 import { useThreadErrorToast } from "./chat/useThreadErrorToast";
 import { useTranscriptAssistantSelectionAction } from "./chat/useTranscriptAssistantSelectionAction";
 import {
@@ -2708,6 +2709,14 @@ export default function ChatView({
     startComposerVoiceRecording,
     submitComposerVoiceRecording,
     cancelComposerVoiceRecording,
+    voiceRecoveryRecordings,
+    voiceRecoveryError,
+    voiceTranscriptionProgressLabel,
+    retrySavedVoiceRecording,
+    downloadSavedVoiceRecording,
+    downloadSavedVoiceTranscript,
+    insertSavedVoiceTranscript,
+    discardSavedVoiceRecording,
   } = useComposerVoiceController({
     activeProject,
     activeThreadId: activeThread?.id ?? null,
@@ -2718,9 +2727,6 @@ export default function ChatView({
     onTranscriptReady: appendVoiceTranscriptToComposer,
     refreshVoiceStatus: refreshProviderStatuses,
     actionArmDelayMs: VOICE_RECORDER_ACTION_ARM_DELAY_MS,
-    failureCopy: {
-      transcriptionFailedTitle: "Couldn't transcribe voice note",
-    },
     onGuardWarning: warnVoiceGuard,
   });
   const addTerminalContextToDraft = useCallback(
@@ -5842,6 +5848,19 @@ export default function ChatView({
                     disabled={isComposerEditorDisabled}
                   />
                 </div>
+                {!isVoiceRecording ? (
+                  <ComposerVoiceRecoveryPanel
+                    recordings={voiceRecoveryRecordings}
+                    error={voiceRecoveryError}
+                    busy={isVoiceTranscribing}
+                    progressLabel={voiceTranscriptionProgressLabel}
+                    onRetry={retrySavedVoiceRecording}
+                    onDownload={downloadSavedVoiceRecording}
+                    onDownloadTranscript={downloadSavedVoiceTranscript}
+                    onInsertTranscript={insertSavedVoiceTranscript}
+                    onDelete={discardSavedVoiceRecording}
+                  />
+                ) : null}
                 {/* Bottom toolbar — hidden while an approval takes over the composer,
                     since the approve/decline actions live in the detached approval card
                     floating above (see ComposerPendingApprovalPanel). */}
@@ -5907,6 +5926,7 @@ export default function ChatView({
                       recording: isVoiceRecording,
                       transcribing: isVoiceTranscribing,
                       durationLabel: voiceRecordingDurationLabel,
+                      statusLabel: voiceTranscriptionProgressLabel,
                       waveformLevels: voiceWaveformLevels,
                       onCancel: cancelComposerVoiceRecording,
                       onSubmit: submitComposerVoiceRecording,

@@ -4,6 +4,7 @@
 
 import { ProjectId, ThreadId, type ProviderKind } from "@synara/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { VoiceRecordingSession } from "../../lib/voiceRecordingStore";
 
 const reactHarness = vi.hoisted(() => {
   interface HookSlot {
@@ -76,10 +77,26 @@ const reactHarness = vi.hoisted(() => {
 
 const recorder = vi.hoisted(() => ({
   isRecording: true,
-  startRecording: vi.fn<() => Promise<void>>(),
+  startRecording: vi.fn<(threadId?: string) => Promise<void>>(),
   stopRecording: vi.fn(),
+  pauseRecording: vi.fn<() => Promise<VoiceRecordingSession | null>>(),
   cancelRecording: vi.fn<() => Promise<void>>(),
 }));
+
+const recordingStore = vi.hoisted(() => ({
+  sessions: [] as VoiceRecordingSession[],
+  transcripts: new Map<string, string>(),
+  listVoiceRecordings: vi.fn<(threadId: string) => Promise<VoiceRecordingSession[]>>(),
+  getVoiceRecordingSegmentCount: vi.fn(),
+  readVoiceRecordingSegment: vi.fn(),
+  readVoiceRecordingTranscript: vi.fn(),
+  saveVoiceRecordingTranscript: vi.fn(),
+  markVoiceRecordingDelivered: vi.fn(),
+  deleteVoiceRecording: vi.fn(),
+  exportVoiceRecordingWav: vi.fn(),
+}));
+
+vi.mock("../../lib/voiceRecordingStore", () => recordingStore);
 
 const nativeApi = vi.hoisted(() => ({
   prewarmVoice: vi.fn(),
@@ -111,6 +128,9 @@ vi.mock("../../lib/voiceRecorder", () => ({
     startRecording: recorder.startRecording,
     stopRecording: recorder.stopRecording,
     cancelRecording: recorder.cancelRecording,
+    pauseRecording: recorder.pauseRecording,
+    hasReachedLimit: false,
+    recordingError: null,
   }),
 }));
 
@@ -163,6 +183,16 @@ const AUDIO_PAYLOAD = {
   durationMs: 500,
 };
 
+const SAVED_RECORDING: VoiceRecordingSession = {
+  id: "recording-a",
+  threadId: THREAD_A,
+  createdAt: 1_000,
+  durationMs: AUDIO_PAYLOAD.durationMs,
+  chunkCount: 1,
+  storageError: null,
+  deliveredAt: null,
+};
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((resolvePromise) => {
@@ -186,8 +216,41 @@ describe("useComposerVoiceController", () => {
     reactHarness.reset();
     recorder.isRecording = true;
     recorder.startRecording.mockReset().mockResolvedValue(undefined);
-    recorder.stopRecording.mockReset().mockResolvedValue(AUDIO_PAYLOAD);
+    recorder.stopRecording.mockReset().mockImplementation(async () => {
+      recordingStore.sessions = [SAVED_RECORDING];
+      return SAVED_RECORDING;
+    });
+    recorder.pauseRecording.mockReset().mockResolvedValue(null);
     recorder.cancelRecording.mockReset().mockResolvedValue(undefined);
+    recordingStore.sessions = [];
+    recordingStore.transcripts.clear();
+    recordingStore.listVoiceRecordings
+      .mockReset()
+      .mockImplementation(async (threadId) =>
+        recordingStore.sessions.filter((session) => session.threadId === threadId),
+      );
+    recordingStore.getVoiceRecordingSegmentCount.mockReset().mockReturnValue(1);
+    recordingStore.readVoiceRecordingSegment.mockReset().mockResolvedValue(AUDIO_PAYLOAD);
+    recordingStore.readVoiceRecordingTranscript
+      .mockReset()
+      .mockImplementation(
+        async (id: string, index: number) =>
+          recordingStore.transcripts.get(`${id}:${index}`) ?? null,
+      );
+    recordingStore.saveVoiceRecordingTranscript
+      .mockReset()
+      .mockImplementation(async (id: string, index: number, text: string) => {
+        recordingStore.transcripts.set(`${id}:${index}`, text);
+      });
+    recordingStore.markVoiceRecordingDelivered
+      .mockReset()
+      .mockImplementation(async (id: string) => {
+        recordingStore.sessions = recordingStore.sessions.map((session) =>
+          session.id === id ? { ...session, deliveredAt: Date.now() } : session,
+        );
+      });
+    recordingStore.deleteVoiceRecording.mockReset().mockResolvedValue(undefined);
+    recordingStore.exportVoiceRecordingWav.mockReset();
     nativeApi.prewarmVoice.mockReset().mockResolvedValue({ ready: true });
     nativeApi.transcribeVoice.mockReset().mockResolvedValue({ text: "transcribed once" });
     nativeApi.available = true;
@@ -205,7 +268,8 @@ describe("useComposerVoiceController", () => {
       refreshVoiceStatus: vi.fn(),
     };
     render();
-    await Promise.resolve();
+    await vi.waitFor(() => expect(recordingStore.listVoiceRecordings).toHaveBeenCalledTimes(1));
+    recorder.pauseRecording.mockClear();
     recorder.cancelRecording.mockClear();
   });
 
@@ -358,12 +422,9 @@ describe("useComposerVoiceController", () => {
     expect(options.refreshVoiceStatus).toHaveBeenCalledTimes(2);
   });
 
-  it("cancels and invalidates transcription when voice becomes unavailable", async () => {
+  it("retains audio and an in-flight transcription when voice becomes temporarily unavailable", async () => {
     const transcription = deferred<{ text: string }>();
     nativeApi.transcribeVoice.mockReturnValueOnce(transcription.promise);
-    recorder.cancelRecording.mockImplementationOnce(async () => {
-      recorder.isRecording = false;
-    });
 
     const submission = result.submitComposerVoiceRecording();
     await vi.waitFor(() => expect(nativeApi.transcribeVoice).toHaveBeenCalledTimes(1));
@@ -379,48 +440,51 @@ describe("useComposerVoiceController", () => {
         checkedAt: "2026-07-20T00:00:00.000Z",
       },
     });
-    await vi.waitFor(() => expect(recorder.cancelRecording).toHaveBeenCalledTimes(1));
-    render();
 
-    expect(result.isVoiceRecording).toBe(false);
-    expect(result.isVoiceTranscribing).toBe(false);
+    expect(recorder.cancelRecording).not.toHaveBeenCalled();
+    expect(recorder.pauseRecording).not.toHaveBeenCalled();
+    expect(recordingStore.deleteVoiceRecording).not.toHaveBeenCalled();
+    expect(result.isVoiceTranscribing).toBe(true);
 
-    transcription.resolve({ text: "stale after availability loss" });
+    transcription.resolve({ text: "completed despite status refresh" });
     await submission;
-    expect(options.onTranscriptReady).not.toHaveBeenCalled();
+    render();
+    expect(options.onTranscriptReady).toHaveBeenCalledTimes(1);
+    expect(options.onTranscriptReady).toHaveBeenCalledWith("completed despite status refresh");
+    expect(result.isVoiceTranscribing).toBe(false);
+    expect(recordingStore.saveVoiceRecordingTranscript).toHaveBeenCalledWith(
+      SAVED_RECORDING.id,
+      0,
+      "completed despite status refresh",
+    );
   });
 
-  it("does not let an older availability cancellation clear a newer transcription", async () => {
-    const firstTranscription = deferred<{ text: string }>();
-    const secondTranscription = deferred<{ text: string }>();
-    const cancellation = deferred<void>();
-    nativeApi.transcribeVoice
-      .mockReturnValueOnce(firstTranscription.promise)
-      .mockReturnValueOnce(secondTranscription.promise);
-    recorder.cancelRecording.mockReturnValueOnce(cancellation.promise);
+  it("does not restart or cancel an in-flight transcription when availability recovers", async () => {
+    const transcription = deferred<{ text: string }>();
+    nativeApi.transcribeVoice.mockReturnValueOnce(transcription.promise);
 
     const firstSubmission = result.submitComposerVoiceRecording();
     await vi.waitFor(() => expect(nativeApi.transcribeVoice).toHaveBeenCalledTimes(1));
 
     voiceAvailability.canStartVoiceNotes = false;
     render();
-    await vi.waitFor(() => expect(recorder.cancelRecording).toHaveBeenCalledTimes(1));
+    expect(recorder.cancelRecording).not.toHaveBeenCalled();
+    expect(recorder.pauseRecording).not.toHaveBeenCalled();
 
     voiceAvailability.canStartVoiceNotes = true;
     render();
     const secondSubmission = result.submitComposerVoiceRecording();
-    await vi.waitFor(() => expect(nativeApi.transcribeVoice).toHaveBeenCalledTimes(2));
-
-    cancellation.resolve();
-    await cancellation.promise;
-    render();
+    await secondSubmission;
+    expect(nativeApi.transcribeVoice).toHaveBeenCalledTimes(1);
     expect(result.isVoiceTranscribing).toBe(true);
+    expect(recordingStore.deleteVoiceRecording).not.toHaveBeenCalled();
 
-    firstTranscription.resolve({ text: "stale first transcript" });
-    secondTranscription.resolve({ text: "current second transcript" });
-    await Promise.all([firstSubmission, secondSubmission]);
+    transcription.resolve({ text: "current transcript" });
+    await firstSubmission;
+    render();
 
     expect(options.onTranscriptReady).toHaveBeenCalledTimes(1);
-    expect(options.onTranscriptReady).toHaveBeenCalledWith("current second transcript");
+    expect(options.onTranscriptReady).toHaveBeenCalledWith("current transcript");
+    expect(result.isVoiceTranscribing).toBe(false);
   });
 });

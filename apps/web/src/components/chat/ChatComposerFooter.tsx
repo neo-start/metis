@@ -24,6 +24,7 @@ interface ChatComposerFooterProps {
     recording: boolean;
     transcribing: boolean;
     durationLabel: string;
+    statusLabel?: string | null;
     waveformLevels: readonly number[];
     onCancel: () => void;
     onSubmit: () => void;
@@ -143,6 +144,7 @@ export function ChatComposerFooter({
             isRecording={voice.recording}
             isTranscribing={voice.transcribing}
             durationLabel={voice.durationLabel}
+            statusLabel={voice.statusLabel}
             waveformLevels={voice.waveformLevels}
             onDiscard={voice.onCancel}
             onStop={() => {

@@ -1,3 +1,9 @@
+import {
+  SERVER_VOICE_TRANSCRIPTION_MAX_AUDIO_BYTES,
+  SERVER_VOICE_TRANSCRIPTION_MAX_DURATION_MS,
+  VOICE_RECORDING_SAMPLE_RATE_HZ,
+  type ServerVoiceTranscriptionInput,
+} from "@synara/contracts";
 import { outboundHttp, type OutboundHttpResponse } from "@synara/shared/outboundHttp";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -6,7 +12,7 @@ vi.mock("electron", () => ({
   ipcMain: { handle: vi.fn(), removeHandler: vi.fn() },
 }));
 
-import { requestDesktopVoiceTranscription } from "./voiceTranscription";
+import { decodeDesktopVoiceAudio, requestDesktopVoiceTranscription } from "./voiceTranscription";
 
 const successResponse: OutboundHttpResponse = {
   status: 200,
@@ -45,5 +51,39 @@ describe("desktop voice outbound policy", () => {
         transcriptionUrl: "https://attacker.example/transcribe",
       }),
     ).rejects.toThrow(/not allowed/u);
+  });
+});
+
+describe("desktop voice segment validation", () => {
+  const request: ServerVoiceTranscriptionInput = {
+    provider: "codex",
+    cwd: "/tmp/project",
+    mimeType: "audio/wav",
+    sampleRateHz: VOICE_RECORDING_SAMPLE_RATE_HZ,
+    durationMs: SERVER_VOICE_TRANSCRIPTION_MAX_DURATION_MS,
+    audioBase64: Buffer.from("RIFF0000WAVE", "ascii").toString("base64"),
+  };
+
+  it("accepts the complete per-segment duration limit", () => {
+    expect(decodeDesktopVoiceAudio(request).toString("ascii")).toBe("RIFF0000WAVE");
+  });
+
+  it.each([
+    0,
+    -1,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    SERVER_VOICE_TRANSCRIPTION_MAX_DURATION_MS + 1,
+  ])("rejects invalid duration %s", (durationMs) => {
+    expect(() => decodeDesktopVoiceAudio({ ...request, durationMs })).toThrow(/segments/u);
+  });
+
+  it("preserves the per-segment byte limit", () => {
+    const audio = Buffer.alloc(SERVER_VOICE_TRANSCRIPTION_MAX_AUDIO_BYTES + 1);
+    audio.write("RIFF", 0);
+    audio.write("WAVE", 8);
+    expect(() =>
+      decodeDesktopVoiceAudio({ ...request, audioBase64: audio.toString("base64") }),
+    ).toThrow("Voice transcription segments are limited to 10 MB.");
   });
 });

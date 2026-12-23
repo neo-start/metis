@@ -6,6 +6,23 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderHook } from "vitest-browser-react";
 
+const recordingStore = vi.hoisted(() => ({
+  createVoiceRecording: vi.fn(async (threadId: string) => ({
+    id: "startup-cancellation-recording",
+    threadId,
+    createdAt: 1_000,
+    durationMs: 0,
+    chunkCount: 0,
+    storageError: null,
+    deliveredAt: null,
+  })),
+  deleteVoiceRecording: vi.fn(async () => undefined),
+  appendVoiceRecordingChunk: vi.fn(),
+  VOICE_RECORDING_CHECKPOINT_MS: 5_000,
+}));
+
+vi.mock("./voiceRecordingStore", () => recordingStore);
+
 import { isVoiceRecordingCancelledError, useVoiceRecorder } from "./voiceRecorder";
 
 describe("useVoiceRecorder", () => {
@@ -47,6 +64,9 @@ describe("useVoiceRecorder", () => {
     expect(hook.result.current.isRecording).toBe(false);
     expect(stopTrack).toHaveBeenCalledTimes(1);
     expect(close).toHaveBeenCalledTimes(1);
+    expect(recordingStore.deleteVoiceRecording).toHaveBeenCalledWith(
+      "startup-cancellation-recording",
+    );
 
     await hook.unmount();
   });
