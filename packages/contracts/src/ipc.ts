@@ -8,6 +8,7 @@ import type {
   ThoughtUpdateInput,
   ThoughtDeleteInput,
 } from "./thoughts";
+import type { TicketOperation, TicketResponse } from "./tickets";
 import type { MetisControlInput, MetisIdentity } from "./metis";
 import type { PeerControlInput, PeerControlResult } from "./peers";
 import { Schema } from "effect";
@@ -1115,6 +1116,7 @@ export interface NativeApi {
     ) => Promise<AutomationResolveProposalResult>;
     onEvent: (callback: (event: AutomationStreamEvent) => void) => () => void;
   };
+  tickets: (input: TicketOperation) => Promise<TicketResponse>;
   /** Metis long-term memory: soul.md plus global and per-project memory files. */
   metis: { control: (input: MetisControlInput) => Promise<MetisIdentity> };
   peers: { control: (input: PeerControlInput) => Promise<PeerControlResult> };

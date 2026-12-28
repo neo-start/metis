@@ -1,5 +1,6 @@
 export * from "./peers";
 export * from "./metis";
+export * from "./tickets";
 export * from "./auth";
 export * from "./automation";
 export * from "./baseSchemas";

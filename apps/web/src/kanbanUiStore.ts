@@ -10,6 +10,16 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import type { KanbanOptimisticDispatchSnapshot } from "./components/kanban/kanban.logic";
 
 interface KanbanUiStoreState {
+  boardMode: "tickets" | "runtime";
+  ticketDrafts: Record<string, string>;
+  ticketView: {
+    search: string;
+    attention: boolean;
+    projectId: string | null;
+    left: number;
+    tops: number[];
+  };
+
   /** Manual order of draft-column card ids per project, captured after a drag. */
   draftOrderByProjectId: Record<string, string[]>;
   setDraftOrder: (projectId: string, order: readonly string[]) => void;
@@ -68,6 +78,9 @@ function sanitizeDraftOrderByProjectId(value: unknown): Record<string, string[]>
 export const useKanbanUiStore = create<KanbanUiStoreState>()(
   persist(
     (set) => ({
+      boardMode: "tickets",
+      ticketDrafts: {},
+      ticketView: { search: "", attention: false, projectId: null, left: 0, tops: [] },
       draftOrderByProjectId: {},
       setDraftOrder: (projectId, order) => {
         if (projectId.length === 0) return;
@@ -139,10 +152,15 @@ export const useKanbanUiStore = create<KanbanUiStoreState>()(
       name: KANBAN_UI_STORAGE_KEY,
       storage: createJSONStorage(() => localStorage),
       partialize: (state) => ({
+        boardMode: state.boardMode,
         draftOrderByProjectId: state.draftOrderByProjectId,
       }),
       merge: (persistedState, currentState) => ({
         ...currentState,
+        boardMode:
+          (persistedState as Partial<KanbanUiStoreState> | undefined)?.boardMode === "runtime"
+            ? "runtime"
+            : "tickets",
         draftOrderByProjectId: sanitizeDraftOrderByProjectId(
           (persistedState as Partial<Pick<KanbanUiStoreState, "draftOrderByProjectId">> | undefined)
             ?.draftOrderByProjectId,

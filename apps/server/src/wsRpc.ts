@@ -1,3 +1,5 @@
+import { TicketService } from "./tickets/TicketService";
+import { allowReviewCommand } from "./tickets/reviewPolicy";
 import { RouterRuntime, makeRouterRuntime } from "./router/RouterRuntime.ts";
 import { canRouteTurn } from "./router/AgentRouter.ts";
 import { MetisControllerService } from "./metis/MetisControllerService.ts";
@@ -439,6 +441,7 @@ const makeWsRpcHandlersLayer = () =>
       const metisController = Option.getOrUndefined(
         yield* Effect.serviceOption(MetisControllerService),
       );
+      const tickets = Option.getOrUndefined(yield* Effect.serviceOption(TicketService));
       const peers = Option.getOrUndefined(yield* Effect.serviceOption(PeerService));
       const metisMemory = Option.getOrUndefined(yield* Effect.serviceOption(MetisMemory));
       // Memory holds personal context; only the owner session may read or edit it.
@@ -965,6 +968,24 @@ const makeWsRpcHandlersLayer = () =>
             Effect.gen(function* () {
               const { command: normalizedCommand, prepareWorkspaceRoot } =
                 yield* normalizeDispatchCommand({ command });
+              if (
+                tickets &&
+                (normalizedCommand.type === "thread.turn.start" ||
+                  normalizedCommand.type === "thread.message.edit-and-resend")
+              ) {
+                yield* Effect.tryPromise({
+                  try: () => tickets.assertCurrent(normalizedCommand.threadId),
+                  catch: (cause) => toWsRpcError(cause, "无法核对工单状态。"),
+                });
+              }
+              if (!allowReviewCommand(normalizedCommand)) {
+                return yield* Effect.fail(
+                  new WsRpcError({
+                    message:
+                      "验收会话仅支持受监督的 Claude Code 或 Codex，不能切换到自动或完全访问模式。",
+                  }),
+                );
+              }
               const result =
                 normalizedCommand.type === "thread.turn.start" && canRouteTurn(normalizedCommand)
                   ? yield* Effect.tryPromise(() => routerInbox.accept(normalizedCommand))
@@ -2162,6 +2183,18 @@ const makeWsRpcHandlersLayer = () =>
             ),
           ),
 
+        [WS_METHODS.tickets]: ({ input }) =>
+          requireWsOwnerSession.pipe(
+            Effect.andThen(
+              Effect.tryPromise({
+                try: () => {
+                  if (!tickets) throw new Error("工单服务不可用。");
+                  return tickets.run(input);
+                },
+                catch: (cause) => toWsRpcError(cause, "工单操作失败。"),
+              }),
+            ),
+          ),
         [WS_METHODS.metisControl]: ({ input }) =>
           requireWsOwnerSession.pipe(
             Effect.andThen(

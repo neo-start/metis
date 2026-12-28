@@ -4,9 +4,14 @@
 // Layer: Kanban route surface
 // Exports: KanbanView (default)
 
+import { useTickets } from "../tickets/useTickets";
+import { TicketBoard } from "../tickets/TicketBoard";
+import { TicketDialog, type TicketEditor } from "../tickets/TicketDialog";
+import { copy } from "../tickets/ticketCopy";
+import { useKanbanUiStore } from "~/kanbanUiStore";
 import type { ProjectId } from "@synara/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
 
 import { SidebarHeaderNavigationControls } from "~/components/SidebarHeaderNavigationControls";
 import { Button } from "~/components/ui/button";
@@ -20,7 +25,7 @@ import {
 import { useNowMs } from "~/hooks/useNowMs";
 import { useThreadPullRequests } from "~/hooks/useThreadPullRequests";
 import { splitShortcutLabel } from "~/keybindings";
-import { ArrowLeftIcon, PlusIcon } from "~/lib/icons";
+import { ArrowLeftIcon, PlusIcon, SettingsIcon } from "~/lib/icons";
 import { cn, isMacNavigatorPlatform } from "~/lib/utils";
 
 // Kanban-scoped "Create task" shortcut: ⌘⌥T on macOS, Ctrl+Alt+T elsewhere —
@@ -60,6 +65,10 @@ import {
 export default function KanbanView({ projectId }: { projectId: string | null }) {
   const navigate = useNavigate();
   const board = useKanbanBoard();
+  const tickets = useTickets();
+  const [editor, setEditor] = useState<TicketEditor | null>(null);
+  const mode = useKanbanUiStore((s) => s.boardMode);
+  const flow = tickets.owner && mode === "tickets";
   const [attentionOnly, setAttentionOnly] = useState(false);
   const deliveryThreadIds = useMemo(
     () =>
@@ -70,12 +79,12 @@ export default function KanbanView({ projectId }: { projectId: string | null }) 
       ),
     [board.projects],
   );
-  const delivery = useKanbanDelivery(deliveryThreadIds);
+  const delivery = useKanbanDelivery(flow ? [] : deliveryThreadIds);
   const attentionBoard = useMemo(
     () => attentionKanbanBoard(board, delivery.states),
     [board, delivery.states],
   );
-  const visibleBoard = attentionOnly ? attentionBoard : board;
+  const visibleBoard = !flow && attentionOnly ? attentionBoard : board;
   const threadsHydrated = useStore((state) => state.threadsHydrated);
   const desktopTopBarTrafficLightGutterClassName = useDesktopTopBarTrafficLightGutterClassName();
   const desktopTopBarWindowControlsGutterClassName =
@@ -104,13 +113,14 @@ export default function KanbanView({ projectId }: { projectId: string | null }) 
     [allProjects],
   );
   const renderedCardThreads = useMemo(() => {
+    if (flow) return [];
     const cards = projectBoard
       ? [...projectBoard.inProgress, ...projectBoard.draft, ...projectBoard.done]
       : visibleBoard.projects.flatMap(
           (candidate) => overviewVisibleKanbanCards(candidate).visibleCards,
         );
     return cards.flatMap((card) => (card.thread ? [card.thread] : []));
-  }, [visibleBoard.projects, projectBoard]);
+  }, [flow, visibleBoard.projects, projectBoard]);
   const prByThreadId = useThreadPullRequests({
     threads: renderedCardThreads,
     projectCwdById,
@@ -133,6 +143,10 @@ export default function KanbanView({ projectId }: { projectId: string | null }) 
   };
   const projectBoardId = projectBoard?.projectId ?? null;
   const handleNewTaskInProjectBoard = () => {
+    if (flow) {
+      if (tickets.workspace) setEditor({ kind: "create", projectId: projectBoardId });
+      return;
+    }
     handleNewTask(projectBoardId);
   };
   // The Draft column's "+" implies "add a card here" — seed the dialog's
@@ -145,30 +159,18 @@ export default function KanbanView({ projectId }: { projectId: string | null }) 
     name: project.projectName,
   }));
 
-  // Kanban-scoped ⌥⌘T: open the New task dialog targeting the current board (or
-  // unscoped on the overview). A ref mirrors the open state so a repeat press
-  // doesn't remount an already-open dialog and wipe a half-typed prompt — and so
-  // the listener stays registered once instead of re-binding on every open/close.
-  const isNewTaskDialogOpenRef = useRef(false);
+  // Use the current board without remounting an open editor or losing its draft.
+  const onNewTaskShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (!isNewTaskShortcut(event) || newTaskDialog || editor || !newTaskProjectOptions.length)
+      return;
+    event.preventDefault();
+    handleNewTaskInProjectBoard();
+  });
   useEffect(() => {
-    isNewTaskDialogOpenRef.current = newTaskDialog !== null;
-  }, [newTaskDialog]);
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (!isNewTaskShortcut(event) || isNewTaskDialogOpenRef.current) {
-        return;
-      }
-      if (newTaskProjectOptions.length === 0) {
-        return;
-      }
-      event.preventDefault();
-      handleNewTask(projectBoardId);
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [handleNewTask, newTaskProjectOptions.length, projectBoardId]);
+    const listener = (event: KeyboardEvent) => onNewTaskShortcut(event);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
 
   useEffect(() => {
     // Unknown/stale project id (deleted project, old link): fall back to the overview
@@ -223,29 +225,50 @@ export default function KanbanView({ projectId }: { projectId: string | null }) 
                 </Button>
               ) : null}
               <h2 className="max-w-[clamp(16rem,50vw,40rem)] truncate text-ui-lg font-medium text-foreground">
-                {projectBoard ? projectBoard.projectName : "Kanban"}
+                {projectBoard ? projectBoard.projectName : flow ? copy.board : "Kanban"}
               </h2>
               <span className="shrink-0 text-ui leading-snug text-muted-foreground/70">
-                {projectBoard ? projectBoard.totalCount : board.totalCount} tasks
+                {flow ? (
+                  copy.count(
+                    tickets.workspace?.tickets.filter(
+                      (t) => !projectId || t.projectId === projectId,
+                    ).length ?? 0,
+                  )
+                ) : (
+                  <>{projectBoard ? projectBoard.totalCount : board.totalCount} tasks</>
+                )}
               </span>
+              {flow ? (
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  className="ml-auto"
+                  aria-label={copy.settings}
+                  title={copy.settings}
+                  disabled={!tickets.workspace}
+                  onClick={() => setEditor({ kind: "settings", projectId: projectBoardId })}
+                >
+                  <SettingsIcon />
+                </Button>
+              ) : null}
               <Tooltip>
                 <TooltipTrigger
                   render={
                     <Button
                       size="sm"
-                      variant="chrome"
-                      className="ml-auto shrink-0 gap-1.5"
-                      disabled={newTaskProjectOptions.length === 0}
+                      variant={flow ? "default" : "chrome"}
+                      className={cn(!flow && "ml-auto", "shrink-0 gap-1.5")}
+                      disabled={flow ? !tickets.workspace : newTaskProjectOptions.length === 0}
                       onClick={handleNewTaskInProjectBoard}
                     >
                       <PlusIcon className="size-3.5" />
-                      New task
+                      {flow ? copy.create : "New task"}
                     </Button>
                   }
                 />
                 <TooltipPopup side="bottom">
                   <span className="flex items-center gap-2">
-                    New task
+                    {flow ? copy.create : "New task"}
                     <KbdGroup>
                       {NEW_TASK_SHORTCUT_PARTS.map((part) => (
                         <Kbd key={part}>{part}</Kbd>
@@ -258,71 +281,118 @@ export default function KanbanView({ projectId }: { projectId: string | null }) 
           </div>
         </header>
 
-        <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
-          <Button
-            size="sm"
-            variant={attentionOnly ? "outline" : "secondary"}
-            aria-pressed={!attentionOnly}
-            onClick={() => setAttentionOnly(false)}
-          >
-            All tasks
-          </Button>
-          <Button
-            size="sm"
-            variant={attentionOnly ? "secondary" : "outline"}
-            aria-pressed={attentionOnly}
-            onClick={() => setAttentionOnly(true)}
-          >
-            Needs attention{attentionCount > 0 ? ` · ${attentionCount}` : ""}
-          </Button>
-          <span className="min-w-0 text-ui-sm text-muted-foreground" role="status">
-            {delivery.error
-              ? "Delivery status could not refresh"
-              : delivery.loading
-                ? "Checking delivery status…"
-                : delivery.unconfirmed
-                  ? "Some delivery checks are pending or out of date"
-                  : "Run status and PR delivery are shown separately"}
-          </span>
-        </div>
-
-        <KanbanDeliveryProvider value={delivery}>
-          <div className="min-h-0 min-w-0 flex-1 pt-3">
-            {attentionOnly &&
-            (projectBoard ? projectBoard.totalCount : visibleBoard.totalCount) === 0 ? (
-              <div className="flex h-full items-center justify-center px-6">
-                <p className="max-w-sm text-center text-ui text-muted-foreground">
-                  {delivery.loading
-                    ? "Checking for tasks that need attention…"
-                    : delivery.error
-                      ? "PR delivery status is unavailable. Reconnect to check for delivery issues."
-                      : delivery.unconfirmed
-                        ? "No confirmed attention items. Some PR delivery checks are still pending or out of date."
-                        : "No tasks currently need attention. Delivery checks update automatically."}
-                </p>
-              </div>
-            ) : projectBoard ? (
-              <KanbanProjectBoardView
-                board={projectBoard}
-                onOpenCard={handleOpenCard}
-                onCardContextMenu={onCardContextMenu}
-                onNewTask={handleNewDraftInProjectBoard}
-                prByThreadId={prByThreadId}
-                nowMs={nowMs}
-              />
-            ) : (
-              <KanbanOverview
-                board={visibleBoard}
-                onOpenProject={handleOpenProject}
-                onOpenCard={handleOpenCard}
-                onCardContextMenu={onCardContextMenu}
-                onNewTask={handleNewTask}
-                prByThreadId={prByThreadId}
-                nowMs={nowMs}
-              />
-            )}
+        {tickets.owner ? (
+          <div className="flex gap-1 px-4 pt-3">
+            {(["tickets", "runtime"] as const).map((value) => (
+              <Button
+                key={value}
+                variant={value === mode ? "secondary" : "ghost"}
+                size="sm"
+                aria-pressed={value === mode}
+                onClick={() => useKanbanUiStore.setState({ boardMode: value })}
+              >
+                {value === "tickets" ? copy.progress : copy.runtime}
+              </Button>
+            ))}
           </div>
-        </KanbanDeliveryProvider>
+        ) : null}
+        {flow ? (
+          tickets.workspace ? (
+            <TicketBoard
+              workspace={tickets.workspace}
+              projectId={projectBoardId}
+              edit={setEditor}
+            />
+          ) : (
+            <div className="p-5 text-ui text-muted-foreground">
+              {tickets.error ? (
+                <>
+                  {tickets.error.message}{" "}
+                  <Button size="sm" onClick={() => void tickets.refetch()}>
+                    {copy.retry}
+                  </Button>
+                </>
+              ) : (
+                copy.loading
+              )}
+            </div>
+          )
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
+              <Button
+                size="sm"
+                variant={attentionOnly ? "outline" : "secondary"}
+                aria-pressed={!attentionOnly}
+                onClick={() => setAttentionOnly(false)}
+              >
+                All tasks
+              </Button>
+              <Button
+                size="sm"
+                variant={attentionOnly ? "secondary" : "outline"}
+                aria-pressed={attentionOnly}
+                onClick={() => setAttentionOnly(true)}
+              >
+                Needs attention{attentionCount > 0 ? ` · ${attentionCount}` : ""}
+              </Button>
+              <span className="min-w-0 text-ui-sm text-muted-foreground" role="status">
+                {delivery.error
+                  ? "Delivery status could not refresh"
+                  : delivery.loading
+                    ? "Checking delivery status…"
+                    : delivery.unconfirmed
+                      ? "Some delivery checks are pending or out of date"
+                      : "Run status and PR delivery are shown separately"}
+              </span>
+            </div>
+
+            <KanbanDeliveryProvider value={delivery}>
+              <div className="min-h-0 min-w-0 flex-1 pt-3">
+                {attentionOnly &&
+                (projectBoard ? projectBoard.totalCount : visibleBoard.totalCount) === 0 ? (
+                  <div className="flex h-full items-center justify-center px-6">
+                    <p className="max-w-sm text-center text-ui text-muted-foreground">
+                      {delivery.loading
+                        ? "Checking for tasks that need attention…"
+                        : delivery.error
+                          ? "PR delivery status is unavailable. Reconnect to check for delivery issues."
+                          : delivery.unconfirmed
+                            ? "No confirmed attention items. Some PR delivery checks are still pending or out of date."
+                            : "No tasks currently need attention. Delivery checks update automatically."}
+                    </p>
+                  </div>
+                ) : projectBoard ? (
+                  <KanbanProjectBoardView
+                    board={projectBoard}
+                    onOpenCard={handleOpenCard}
+                    onCardContextMenu={onCardContextMenu}
+                    onNewTask={handleNewDraftInProjectBoard}
+                    prByThreadId={prByThreadId}
+                    nowMs={nowMs}
+                  />
+                ) : (
+                  <KanbanOverview
+                    board={visibleBoard}
+                    onOpenProject={handleOpenProject}
+                    onOpenCard={handleOpenCard}
+                    onCardContextMenu={onCardContextMenu}
+                    onNewTask={handleNewTask}
+                    prByThreadId={prByThreadId}
+                    nowMs={nowMs}
+                  />
+                )}
+              </div>
+            </KanbanDeliveryProvider>
+          </>
+        )}
+        {editor && tickets.workspace ? (
+          <TicketDialog
+            editor={editor}
+            workspace={tickets.workspace}
+            close={() => setEditor(null)}
+          />
+        ) : null}
       </div>
 
       {newTaskDialog ? (

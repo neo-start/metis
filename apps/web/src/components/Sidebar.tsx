@@ -1,3 +1,6 @@
+import { columnOf, useTicketThreads, currentStage } from "./tickets/useTickets";
+import { TicketBadge } from "./tickets/TicketBadge";
+import { copy as ticketCopy } from "./tickets/ticketCopy";
 import { RemoteSidebarSection } from "./RemoteSidebarSection";
 import { MetisSidebarEntry } from "./MetisSidebarEntry";
 import { RemoteTaskOverview } from "./RemoteTaskOverview";
@@ -1701,7 +1704,7 @@ export default function Sidebar() {
 
   const routeActiveSidebarThreadId = routeThreadId;
   const activeSidebarThreadId = optimisticActiveThreadId ?? routeActiveSidebarThreadId;
-  const visualActiveSidebarThreadId = optimisticActiveThreadId ?? routeThreadId;
+
   const selectSidebarThreads = useMemo(
     () => createSidebarThreadSummariesSelector({ hideMetisController: true }),
     [],
@@ -1712,7 +1715,26 @@ export default function Sidebar() {
     [hideAutomationRunThreads],
   );
   const sidebarThreads = useStore(selectSidebarThreads);
-  const sidebarTreeThreads = useStore(selectSidebarTreeThreads);
+  const allSidebarTreeThreads = useStore(selectSidebarTreeThreads);
+  const [ticketFilter, setTicketFilter] = useState<keyof typeof ticketCopy.filter>("all");
+  const {
+    rows: sidebarTreeThreads,
+    byThread: ticketByThread,
+    owner: ticketOwner,
+    historyNotices,
+  } = useTicketThreads(allSidebarTreeThreads, ticketFilter);
+  const selectedTicket = activeSidebarThreadId
+    ? ticketByThread?.get(activeSidebarThreadId)
+    : undefined;
+  const visualActiveSidebarThreadId = selectedTicket
+    ? currentStage(selectedTicket).threadId
+    : activeSidebarThreadId;
+  function ticketBadge(id: ThreadId) {
+    const ticket = ticketByThread?.get(id);
+    return ticket ? (
+      <TicketBadge column={columnOf(ticket)} historyNotice={historyNotices.has(id)} />
+    ) : null;
+  }
   const selectProjectLastActivityAt = useMemo(() => createProjectLastActivityAtSelector(), []);
   const projectLastActivityAt = useStore(selectProjectLastActivityAt);
   const studioProjectIdSet = useMemo(
@@ -1866,7 +1888,7 @@ export default function Sidebar() {
     routeSplitViewId: routeSearch.splitViewId ?? null,
     routeThreadId,
     sidebarThreads,
-    sidebarTreeThreads,
+    sidebarTreeThreads: allSidebarTreeThreads,
     sidebarThreadSummaryById,
     threadsHydrated,
   });
@@ -3793,7 +3815,7 @@ export default function Sidebar() {
       },
       kanban: {
         icon: KanbanIcon,
-        label: "Kanban",
+        label: ticketCopy.board,
         active: isOnKanban,
         badge: null,
         onClick: () => {
@@ -4477,7 +4499,7 @@ export default function Sidebar() {
 
   // Section header (label + hover-revealed toolbar) shared by the Threads and Studio surfaces,
   // so spacing/typography stay in lockstep; only the label and toolbar contents vary.
-  function renderListSectionHeader(label: string, toolbar: ReactNode) {
+  function renderListSectionHeader(label: string, toolbar: ReactNode, filter?: ReactNode) {
     return (
       <div className="group/project-header relative my-1">
         <div
@@ -4487,6 +4509,7 @@ export default function Sidebar() {
           )}
         >
           <span className="truncate">{label}</span>
+          {filter}
         </div>
         <SidebarSectionToolbar placement="overlay" revealOnHover>
           {toolbar}
@@ -4677,6 +4700,7 @@ export default function Sidebar() {
             }}
           >
             <SidebarThreadRowContent
+              ticketBadge={ticketBadge(thread.id)}
               thread={thread}
               terminalEntryPoint={threadEntryPoint === "terminal"}
               terminalStatus={terminalStatus}
@@ -4864,6 +4888,7 @@ export default function Sidebar() {
             }
           >
             <SidebarThreadRowContent
+              ticketBadge={ticketBadge(thread.id)}
               thread={thread}
               terminalEntryPoint={threadEntryPoint === "terminal"}
               terminalStatus={terminalStatus}
@@ -6295,6 +6320,22 @@ export default function Sidebar() {
                         tooltipSide="right"
                       />
                     </>,
+                    ticketOwner && ticketByThread?.size ? (
+                      <select
+                        aria-label={ticketCopy.filterLabel}
+                        className="ml-2 min-w-0 cursor-pointer rounded bg-transparent px-1 text-ui-xs font-normal text-muted-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                        value={ticketFilter}
+                        onChange={(e) =>
+                          setTicketFilter(e.target.value as keyof typeof ticketCopy.filter)
+                        }
+                      >
+                        {Object.entries(ticketCopy.filter).map(([value, label]) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    ) : null,
                   )}
 
                   {isManualProjectSorting ? (

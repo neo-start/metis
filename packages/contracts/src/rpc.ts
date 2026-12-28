@@ -8,6 +8,7 @@ import {
   ThoughtUpdateInput,
   ThoughtDeleteInput,
 } from "./thoughts";
+import { TicketOperation, TicketResponse } from "./tickets";
 import { MetisControlInput, MetisIdentity } from "./metis";
 import { PeerControlInput, PeerControlResult } from "./peers";
 import { Schema } from "effect";
@@ -1630,6 +1631,12 @@ export const WsPeerControlRpc = Rpc.make(WS_METHODS.peerControl, {
   error: WsRpcError,
 });
 
+export const WsTicketsRpc = Rpc.make(WS_METHODS.tickets, {
+  payload: Schema.Struct({ input: TicketOperation }),
+  success: TicketResponse,
+  error: WsRpcError,
+});
+
 export const WsMetisControlRpc = Rpc.make(WS_METHODS.metisControl, {
   payload: Schema.Struct({ input: MetisControlInput }),
   success: MetisIdentity,
@@ -1639,6 +1646,7 @@ export const WsMetisControlRpc = Rpc.make(WS_METHODS.metisControl, {
 // Name the RPC union explicitly so declaration emission does not expand every
 // provider-specific schema into one oversized inferred RpcGroup type.
 export type WsFeatureRpc =
+  | typeof WsTicketsRpc
   | typeof WsMetisControlRpc
   | typeof WsPeerControlRpc
   | typeof WsOrchestrationDispatchCommandRpc
@@ -1786,6 +1794,7 @@ export type WsFeatureRpc =
   | typeof WsMemoryUpdateSoulRpc;
 
 export const WsFeatureRpcGroup: RpcGroup.RpcGroup<WsFeatureRpc> = RpcGroup.make(
+  WsTicketsRpc,
   WsMetisControlRpc,
   WsPeerControlRpc,
   WsOrchestrationDispatchCommandRpc,

@@ -73,6 +73,7 @@ import { EnvironmentToggle, type EnvironmentToggleState } from "./environment/En
 const HEADER_COMPACT_BREAKPOINT = 700;
 
 interface ChatHeaderProps {
+  ticketControl?: React.ReactNode;
   activeThreadId: ThreadId;
   activeThreadTitle: string;
   activeThreadEntryPoint: ThreadPrimarySurface;
@@ -504,6 +505,7 @@ export function resolveChatHeaderThreadIconKind(
 }
 
 export function ChatHeader({
+  ticketControl,
   activeThreadId,
   activeThreadTitle,
   activeThreadEntryPoint,
@@ -796,6 +798,7 @@ export function ChatHeader({
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-2 [-webkit-app-region:no-drag]">
+        {ticketControl}
         {!minimalChrome && !hideHandoffControls && !environment ? (
           <ProviderUsageMenuControl provider={activeProvider} />
         ) : null}

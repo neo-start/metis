@@ -172,6 +172,7 @@ export function SidebarThreadRowContent({
   variant,
   subagentIndentPx: subagentIndentPxProp,
   pendingStatusColorClass,
+  ticketBadge,
   suffix,
 }: {
   thread: SidebarThreadSummary;
@@ -182,6 +183,7 @@ export function SidebarThreadRowContent({
   variant: "pinned" | "standard";
   subagentIndentPx?: number;
   pendingStatusColorClass?: string | null | undefined;
+  ticketBadge?: ReactNode;
   suffix?: ReactNode;
 }) {
   const subagentIndentPx = subagentIndentPxProp ?? 0;
@@ -253,6 +255,7 @@ export function SidebarThreadRowContent({
           </span>
         ) : null}
       </div>
+      {ticketBadge}
       {showThreadProviderAvatar ? (
         <span className="ml-auto flex shrink-0 items-center">
           <ProviderAvatarWithTerminal

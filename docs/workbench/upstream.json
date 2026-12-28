@@ -1,4 +1,19 @@
 {
+  "localTickets": {
+    "reviewedSynaraCommit": "ec3b1f6ef9c2f656f26dd9711339fe1265d8cb5c",
+    "reviewedT3Commit": "f5ef0ddb90a8c36584e181b1913e7b8a5df30ffc",
+    "sources": [
+      "apps/web/src/components/kanban/KanbanView.tsx",
+      "apps/web/src/components/kanban/KanbanProjectBoardView.tsx",
+      "apps/web/src/components/kanban/KanbanNewTaskDialog.tsx",
+      "apps/web/src/components/Sidebar.tsx",
+      "apps/web/src/components/ChatView.tsx",
+      "apps/server/src/orchestration/Services/ProjectionSnapshotQuery.ts",
+      "apps/server/src/provider/Layers/ClaudeAdapter.ts",
+      "apps/server/src/codexAppServerManager.ts"
+    ],
+    "changes": "Extend the Synara board and native thread navigation with ticket stages. Reuse provider selection, orchestration receipts, Git inspection and runtime permissions. The ticket record, handoff and evidence rules are new. T3 Sidebar and ChatView were checked for equivalents. No T3 runtime was transplanted."
+  },
   "projectRemovalAndSqlite": {
     "date": "2026-12-16",
     "reviewedSynaraCommit": "ec3b1f6ef9c2f656f26dd9711339fe1265d8cb5c",

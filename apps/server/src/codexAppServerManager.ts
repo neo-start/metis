@@ -1,3 +1,4 @@
+import { isReviewThread } from "./tickets/reviewPolicy";
 import type { ChildProcess, ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
@@ -644,11 +645,16 @@ In Default mode, strongly prefer making reasonable assumptions and executing the
 </collaboration_mode>${CODEX_BROWSER_TOOL_ROUTING_INSTRUCTIONS}\n\n${SYNARA_GATEWAY_HARNESS_POLICY}`;
 
 // Maps Synara's simple runtime toggle to Codex thread-level permission overrides.
-function mapCodexRuntimeMode(runtimeMode: RuntimeMode): {
+function mapCodexRuntimeMode(
+  runtimeMode: RuntimeMode,
+  threadId: ThreadId,
+): {
   readonly approvalPolicy: CodexApprovalPolicy;
   readonly approvalsReviewer: CodexApprovalsReviewer;
   readonly sandbox: CodexSandboxMode;
 } {
+  if (isReviewThread(threadId))
+    return { approvalPolicy: "never", approvalsReviewer: "user", sandbox: "read-only" };
   switch (runtimeMode) {
     case "approval-required":
       return {
@@ -790,6 +796,12 @@ function resolveCodexTurnOverrides(context: CodexSessionContext): {
   readonly approvalsReviewer: CodexApprovalsReviewer;
   readonly sandboxPolicy: CodexTurnSandboxPolicy;
 } {
+  if (isReviewThread(context.session.threadId))
+    return {
+      approvalPolicy: "never",
+      approvalsReviewer: "user",
+      sandboxPolicy: { type: "readOnly" },
+    };
   return (
     context.sessionApprovalOverride ??
     mapCodexRuntimeModeToTurnOverrides(context.session.runtimeMode)
@@ -1148,6 +1160,8 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
     });
     if (gatewayBearerToken) {
       env[SYNARA_AGENT_GATEWAY_TOKEN_ENV] = gatewayBearerToken;
+    } else {
+      delete env[SYNARA_AGENT_GATEWAY_TOKEN_ENV];
     }
     return env;
   }
@@ -1233,10 +1247,9 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
           : {}),
         ...(codexHomePath ? { homePath: codexHomePath } : {}),
       });
-      gatewaySessionLease = this.agentGatewayMcp?.acquireSessionLease(
-        threadId,
-        input.agentGatewayCapabilityInput,
-      );
+      gatewaySessionLease = isReviewThread(threadId)
+        ? undefined
+        : this.agentGatewayMcp?.acquireSessionLease(threadId, input.agentGatewayCapabilityInput);
       const child = this.spawnAppServer({
         binaryPath: codexBinaryPath,
         cwd: resolvedCwd,
@@ -1309,7 +1322,7 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
         model: normalizedModel ?? null,
         ...(input.serviceTier !== undefined ? { serviceTier: input.serviceTier } : {}),
         cwd: resolvedCwd,
-        ...mapCodexRuntimeMode(input.runtimeMode ?? "full-access"),
+        ...mapCodexRuntimeMode(input.runtimeMode ?? "full-access", threadId),
       };
 
       const threadOpenRequest = buildCodexThreadOpenRequest({
@@ -2147,9 +2160,11 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
       // A fork carries the same computer-control fact a start does, so the
       // forked runtime leases like-for-like capabilities instead of dropping
       // `computer:control` at the fork boundary.
-      gatewaySessionLease = this.agentGatewayMcp?.acquireSessionLease(threadId, {
-        enableComputerControl: input.enableComputerControl === true,
-      });
+      gatewaySessionLease = isReviewThread(threadId)
+        ? undefined
+        : this.agentGatewayMcp?.acquireSessionLease(threadId, {
+            enableComputerControl: input.enableComputerControl === true,
+          });
       const processEnv = await this.buildSessionProcessEnv(
         codexHomePath,
         gatewaySessionLease?.connection.bearerToken,
@@ -2240,7 +2255,7 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
         ...(normalizedModel ? { model: normalizedModel } : {}),
         ...(serviceTier !== undefined ? { serviceTier } : {}),
         cwd: resolvedCwd,
-        ...mapCodexRuntimeMode(input.runtimeMode),
+        ...mapCodexRuntimeMode(input.runtimeMode, threadId),
       };
 
       this.emitLifecycleEvent(

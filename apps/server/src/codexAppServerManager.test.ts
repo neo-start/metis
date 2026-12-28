@@ -1,3 +1,4 @@
+import { newReviewId } from "./tickets/reviewPolicy";
 import { describe, expect, it, vi } from "vitest";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -1861,6 +1862,33 @@ describe("resolveCodexModelForAccount", () => {
 });
 
 describe("startSession", () => {
+  it("keeps Codex ticket reviews read-only on both resume and turn/start", async () => {
+    const fake = createSyntheticCodexAppServer();
+    const { manager } = createSyntheticCodexManager(fake);
+    const threadId = newReviewId();
+    try {
+      await manager.startSession({
+        threadId,
+        provider: "codex",
+        runtimeMode: "approval-required",
+        cwd: process.cwd(),
+        resumeCursor: { threadId: "provider-review" },
+        agentGatewayCapabilityInput: AGENT_GATEWAY_NO_CAPABILITIES,
+      });
+      await manager.sendTurn({ threadId, input: "Verify the ticket" });
+      expect(fake.requests.find((req) => req.method === "thread/resume")?.params).toMatchObject({
+        approvalPolicy: "never",
+        sandbox: "read-only",
+      });
+      expect(fake.requests.find((req) => req.method === "turn/start")?.params).toMatchObject({
+        approvalPolicy: "never",
+        sandboxPolicy: { type: "readOnly" },
+      });
+    } finally {
+      await manager.stopSession(threadId);
+    }
+  });
+
   it("resumes a synthetic large-history thread across restart without replay or payload exposure", async () => {
     const fake = createSyntheticCodexAppServer();
     const cwd = mkdtempSync(path.join(os.tmpdir(), "synara-codex-large-resume-"));

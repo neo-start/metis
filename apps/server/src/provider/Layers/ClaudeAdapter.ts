@@ -1,3 +1,8 @@
+import {
+  CLAUDE_REVIEW_TOOLS,
+  allowedClaudeReviewTool,
+  isReviewThread,
+} from "../../tickets/reviewPolicy";
 import { claudeTurnResultUsage, type ClaudeResultUsageBaseline } from "../claudeResultUsage.ts";
 import { restoreClaudeImportedCopyDates } from "../claudeImportedCopyDates.ts";
 /**
@@ -5410,6 +5415,7 @@ export function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
         const startedAt = yield* nowIso;
         const resumeState = readClaudeResumeState(input.resumeCursor);
         const threadId = input.threadId;
+        const reviewing = isReviewThread(threadId);
         const existingResumeSessionId = resumeState?.resume;
         const newSessionId =
           existingResumeSessionId === undefined ? yield* Random.nextUUIDv4 : undefined;
@@ -5609,7 +5615,20 @@ export function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
         // turns). Hook input `agent_id` equals the run's task_id. It fires on
         // every tool call, so the no-steer path must stay trivial; queued
         // messages are drained on the subagent's next tool call.
-        const subagentSteerHook = async (hookInput: HookInput): Promise<HookJSONOutput> => {
+        const preToolUse = async (hookInput: HookInput): Promise<HookJSONOutput> => {
+          if (
+            reviewing &&
+            hookInput.hook_event_name === "PreToolUse" &&
+            !allowedClaudeReviewTool(hookInput.tool_name)
+          ) {
+            return {
+              hookSpecificOutput: {
+                hookEventName: "PreToolUse",
+                permissionDecision: "deny",
+                permissionDecisionReason: "独立验收会话仅允许读取和检索文件。",
+              },
+            };
+          }
           const agentId = "agent_id" in hookInput ? hookInput.agent_id : undefined;
           if (pendingSubagentSteers.size === 0 || typeof agentId !== "string") {
             return {};
@@ -5853,8 +5872,9 @@ export function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
         );
         const effectiveEffort = getEffectiveClaudeCodeEffort(effort);
         const ultracode = effort === "ultracode" && hasEffortLevel(caps, "xhigh");
-        const permissionMode =
-          input.runtimeMode === "auto"
+        const permissionMode = reviewing
+          ? "default"
+          : input.runtimeMode === "auto"
             ? "auto"
             : (toPermissionMode(providerOptions?.permissionMode) ??
               (input.runtimeMode === "full-access" ? "bypassPermissions" : undefined));
@@ -5894,7 +5914,7 @@ export function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
         const processOwner: ClaudeProcessOwner = {};
 
         const gatewaySessionLease = acquireAgentGatewaySessionLease(
-          agentGatewayCredentials,
+          reviewing ? undefined : agentGatewayCredentials,
           threadId,
           options?.gatewayProvider ?? PROVIDER,
           input,
@@ -5909,11 +5929,11 @@ export function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
             type: "preset",
             preset: "claude_code",
             append: buildEmbeddedClaudeSystemPromptAppend(
-              agentGatewayCredentials !== undefined,
-              input.enableComputerControl === true,
+              gatewaySessionLease !== undefined,
+              !reviewing && input.enableComputerControl === true,
               renderMetisMemoryContextForThread({
                 threadId,
-                toolsAvailable: agentGatewayCredentials !== undefined,
+                toolsAvailable: gatewaySessionLease !== undefined,
               }),
             ),
             // Strip per-user dynamic sections (working directory, auto-memory
@@ -5923,7 +5943,11 @@ export function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
             excludeDynamicSections: true,
             ...(snapshotSupported ? { snapshot: true } : {}),
           },
-          ...(Object.keys(claudeSubagents).length > 0 ? { agents: claudeSubagents } : {}),
+          ...(reviewing
+            ? { tools: [...CLAUDE_REVIEW_TOOLS], strictMcpConfig: true }
+            : Object.keys(claudeSubagents).length > 0
+              ? { agents: claudeSubagents }
+              : {}),
           // Only `max` effort is spawn-fixed; every other level rides in
           // `settings.effortLevel` so it can change live mid-session.
           ...(effectiveEffort === "max" ? { effort: "max" as const } : {}),
@@ -5943,15 +5967,15 @@ export function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
           forwardSubagentText: true,
           hooks: {
             SessionStart: [{ hooks: [sessionStartHook] }],
-            PreToolUse: [{ hooks: [subagentSteerHook] }],
+            PreToolUse: [{ hooks: [preToolUse] }],
           },
           canUseTool,
           env: withClaudeArtifactOptIn(claudeSdkEnv, providerOptions?.enableArtifacts),
           spawnClaudeCodeProcess: bindClaudeProcessOwner(processOwner),
           ...(input.cwd ? { additionalDirectories: [input.cwd] } : {}),
-          ...(agentGatewayCredentials
+          ...(gatewaySessionLease
             ? {
-                mcpServers: buildClaudeMcpServers(gatewaySessionLease!.connection),
+                mcpServers: buildClaudeMcpServers(gatewaySessionLease.connection),
               }
             : {}),
         };

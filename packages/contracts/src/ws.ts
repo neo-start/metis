@@ -5,6 +5,7 @@ import {
   ThoughtUpdateInput,
   ThoughtDeleteInput,
 } from "./thoughts";
+import { TicketOperation } from "./tickets";
 import { MetisControlInput } from "./metis";
 import { PeerControlInput } from "./peers";
 import { Schema, Struct } from "effect";
@@ -327,6 +328,7 @@ export const WS_METHODS = {
 
   // Metis long-term memory (soul + global/project memories)
   metisControl: "metis.control",
+  tickets: "metis.tickets",
   peerControl: "peers.control",
   thoughtsList: "thoughts.list",
   thoughtsRead: "thoughts.read",
@@ -556,6 +558,7 @@ const WebSocketRequestBody = Schema.Union([
   tagRequestBody(WS_METHODS.subscribeAutomationEvents, Schema.Struct({})),
 
   // Metis long-term memory
+  tagRequestBody(WS_METHODS.tickets, Schema.Struct({ input: TicketOperation })),
   tagRequestBody(WS_METHODS.metisControl, Schema.Struct({ input: MetisControlInput })),
   tagRequestBody(WS_METHODS.peerControl, Schema.Struct({ input: PeerControlInput })),
   tagRequestBody(WS_METHODS.thoughtsList, ThoughtListInput),

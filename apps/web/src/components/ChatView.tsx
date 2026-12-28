@@ -1,3 +1,5 @@
+import { useTickets, currentStage } from "./tickets/useTickets";
+import { ConvertTicket, TicketChat } from "./tickets/TicketChat";
 import { type LegendListRef } from "@legendapp/list/react";
 import {
   parseComputerInvocation,
@@ -887,6 +889,10 @@ export default function ChatView({
     [draftThread, draftFallbackModelSelection, localDraftError, threadId],
   );
   const activeThread = serverThread ?? localDraftThread;
+  const ticketData = useTickets();
+  const workTicket = ticketData.byThread?.get(threadId);
+  const ticketHistory = workTicket && currentStage(workTicket).threadId !== threadId;
+  const reviewingTicket = workTicket && currentStage(workTicket).phase === "review";
   // Invocation needs the current revocation generation before the preview appears.
   useThreadComputerStateSeed(threadId);
   const computerAvailability = useThreadComputerAvailability(threadId);
@@ -1340,7 +1346,7 @@ export default function ChatView({
   // explicit default; clearing the draft removes request activation.
   const computerControlMode = resolveComputerInvocationMode({
     messageText: prompt,
-    enableComputerControl: settings.computerControlEnabled,
+    enableComputerControl: !reviewingTicket && settings.computerControlEnabled,
   });
   const enableComputerControl = computerControlMode !== "off";
   const featureFlags = useFeatureFlags();
@@ -4221,7 +4227,7 @@ export default function ChatView({
     setQueuedSteerGate,
     planSidebarDismissedForTurnRef,
     setPlanSidebarOpen,
-    settings,
+    settings: reviewingTicket ? { ...settings, computerControlEnabled: false } : settings,
     isSendBusy,
     worktreeSetupResolutionRef,
     setWorktreeSetupPendingAction,
@@ -6015,6 +6021,23 @@ export default function ChatView({
       >
         <ChatHeader
           activeThreadId={activeThread.id}
+          ticketControl={
+            !workTicket &&
+            serverThread &&
+            ticketData.workspace &&
+            activeProject?.kind === "project" &&
+            !serverThread.parentThreadId &&
+            !serverThread.sidechatSourceThreadId &&
+            !serverThread.archivedAt &&
+            !terminalWorkspaceTerminalTabActive &&
+            !isEditorRail ? (
+              <ConvertTicket
+                key={threadId}
+                source={serverThread}
+                workspace={ticketData.workspace}
+              />
+            ) : null
+          }
           activeThreadTitle={activeThreadDisplayTitle}
           activeThreadEntryPoint={terminalState.entryPoint}
           activeProvider={activeThread.session?.provider ?? activeThread.modelSelection.provider}
@@ -6025,7 +6048,7 @@ export default function ChatView({
             : {})}
           isSidechat={Boolean(activeThread.sidechatSourceThreadId)}
           hideSidebarControls={isEditorRail}
-          hideHandoffControls={terminalWorkspaceTerminalTabActive || isEditorRail}
+          hideHandoffControls={!!workTicket || terminalWorkspaceTerminalTabActive || isEditorRail}
           minimalChrome={isCenteredEmptyLanding}
           isGitRepo={isGitRepo}
           openInTarget={threadWorkspaceCwd}
@@ -6104,6 +6127,15 @@ export default function ChatView({
           {...(onCloseThreadPane ? { onCloseThreadPane } : {})}
         />
       </ChatSurfaceHeader>
+      {workTicket && ticketData.workspace && !hideHeader ? (
+        <TicketChat
+          key={threadId}
+          ticket={workTicket}
+          workspace={ticketData.workspace}
+          threadId={threadId}
+          go={onNavigateToThread}
+        />
+      ) : null}
 
       {/* Floating find panel — a root-level overlay so it sits on top of the
           header and the docked Environment panel at the pane's top-right. */}
@@ -6235,7 +6267,7 @@ export default function ChatView({
                   />
                 </div>
                 <div className="w-full shrink-0 pb-3 sm:pb-4">
-                  {composerSection}
+                  {ticketHistory ? null : composerSection}
                   {relocateComposerLeadingControls ? (
                     <div className={COMPOSER_COLUMN_FRAME_CLASS_NAME}>
                       <div className="flex w-full items-center gap-1">
@@ -6359,7 +6391,9 @@ export default function ChatView({
                     // content (and clear of the docked Environment overlay and preview rail).
                     style={contentInsetRightPx ? { paddingRight: contentInsetRightPx } : undefined}
                   >
-                    <div className="pointer-events-auto">{composerSection}</div>
+                    <div className="pointer-events-auto">
+                      {ticketHistory ? null : composerSection}
+                    </div>
                   </div>
                   {/* A trailing BranchToolbar only renders for legacy git threads; otherwise the
                       composer is the last element, so give it a comfortable bottom margin. */}

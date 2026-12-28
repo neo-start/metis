@@ -1,3 +1,4 @@
+import { newReviewId } from "../../tickets/reviewPolicy";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -736,6 +737,47 @@ describe("ClaudeAdapterLive", () => {
           issue: "Expected provider 'claudeAgent' but received 'codex'.",
         }),
       );
+    }).pipe(
+      Effect.provideService(Random.Random, makeDeterministicRandomService()),
+      Effect.provide(harness.layer),
+    );
+  });
+
+  it.effect("keeps an independent ticket review read-only without a gateway lease", () => {
+    const gateway = makeGatewayCredentialsHarness();
+    const harness = makeMultiQueryHarness({ gatewayCredentials: gateway.credentials });
+    return Effect.gen(function* () {
+      const adapter = yield* ClaudeAdapter;
+      yield* adapter.startSession({
+        threadId: newReviewId(),
+        provider: "claudeAgent",
+        runtimeMode: "approval-required",
+      });
+      const options = harness.createInputs[0]!.options;
+      assert.deepEqual(gateway.leasedCapabilities, []);
+      assert.equal(options.mcpServers, undefined);
+      assert.equal(options.strictMcpConfig, true);
+      assert.equal(options.permissionMode, "default");
+      assert.deepEqual(options.tools, ["Read", "Grep", "Glob", "AskUserQuestion"]);
+      const hook = options.hooks!.PreToolUse![0]!.hooks[0]!;
+      const check = (tool_name: string) =>
+        Effect.promise(() =>
+          hook(
+            {
+              hook_event_name: "PreToolUse",
+              tool_name,
+              tool_input: {},
+              tool_use_id: "tool",
+              session_id: "test",
+              transcript_path: "/tmp/test",
+              cwd: "/tmp",
+            } as HookInput,
+            "tool",
+            { signal: new AbortController().signal },
+          ),
+        );
+      assert.deepEqual(yield* check("Read"), {});
+      assert.match(JSON.stringify(yield* check("Bash")), /"permissionDecision":"deny"/);
     }).pipe(
       Effect.provideService(Random.Random, makeDeterministicRandomService()),
       Effect.provide(harness.layer),

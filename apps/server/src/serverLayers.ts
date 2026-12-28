@@ -1,3 +1,5 @@
+import { TicketServiceLive } from "./tickets/live";
+import { QueuedTurnPromotionRepositoryLive } from "./persistence/Layers/QueuedTurnPromotions";
 import { RouterRuntimeLive } from "./router/RouterRuntime.ts";
 import { MetisControllerLive } from "./metis/MetisControllerService.ts";
 import { PeerServiceLive } from "./peers/PeerService.ts";
@@ -211,6 +213,14 @@ export function makeServerRuntimeServicesLayer(
     Layer.provideMerge(metisMemoryLayer),
     Layer.provideMerge(runtimeServicesLayer),
   );
+  const ticketsLayer = TicketServiceLive.pipe(
+    Layer.provide(runtimeServicesLayer),
+    Layer.provide(GitCoreLive),
+    Layer.provide(providerHealthLayer),
+    Layer.provide(ProjectionTurnRepositoryLive),
+    Layer.provide(OrchestrationCommandReceiptRepositoryLive),
+    Layer.provide(QueuedTurnPromotionRepositoryLive),
+  );
   const peerServiceLayer = PeerServiceLive.pipe(
     Layer.provideMerge(metisControllerLayer),
     Layer.provideMerge(runtimeServicesLayer),
@@ -266,6 +276,7 @@ export function makeServerRuntimeServicesLayer(
     agentGatewayCredentialsLayer,
     metisMemoryLayer,
     metisControllerLayer,
+    ticketsLayer,
     peerServiceLayer,
     agentGatewayLayer,
     BrowserAutomationHostLive,
