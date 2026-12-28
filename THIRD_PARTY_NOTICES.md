@@ -191,4 +191,4 @@ checkout and Git object are absent locally; its remote tree request timed out.
 No additional third-party implementation or dependency was imported. Source paths
 and adaptations are recorded in `docs/workbench/upstream.json`.
 
-The local ticket workflow extends the Synara Kanban board, chat, sidebar and provider adapters reviewed at `ec3b1f6ef9c2f656f26dd9711339fe1265d8cb5c`. The T3 Code sidebar and chat at `f5ef0ddb90a8c36584e181b1913e7b8a5df30ffc` were checked for an equivalent. No T3 runtime was copied. Source paths and adaptations are recorded under `localTickets` in `docs/workbench/upstream.json`.
+The local ticket workflow extends the Synara Kanban board, chat, sidebar and provider adapters reviewed at `ec3b1f6ef9c2f656f26dd9711339fe1265d8cb5c`. The T3 Code sidebar and chat at `f5ef0ddb90a8c36584e181b1913e7b8a5df30ffc` were checked for an equivalent. Ticket column headers adapt the text alignment from T3 Code’s `WorkspaceBreadcrumb.tsx` at that revision. No T3 runtime was copied. Source paths and adaptations are recorded under `localTickets` in `docs/workbench/upstream.json`.

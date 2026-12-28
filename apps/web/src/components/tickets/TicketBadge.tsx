@@ -45,7 +45,9 @@ export function TicketBadge({
           className="text-current"
         />
       )}
-      <span className={heading ? "text-foreground" : undefined}>{copy.states[column]}</span>
+      <span className={heading ? "text-foreground [text-box:trim-both_cap_alphabetic]" : undefined}>
+        {copy.states[column]}
+      </span>
     </span>
   );
 }

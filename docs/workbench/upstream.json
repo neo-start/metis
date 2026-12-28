@@ -6,13 +6,16 @@
       "apps/web/src/components/kanban/KanbanView.tsx",
       "apps/web/src/components/kanban/KanbanProjectBoardView.tsx",
       "apps/web/src/components/kanban/KanbanNewTaskDialog.tsx",
+      "apps/web/src/components/kanban/KanbanColumn.tsx",
+      "apps/web/src/components/kanban/KanbanStatusIcon.tsx",
+      "apps/web/src/components/WorkspaceBreadcrumb.tsx",
       "apps/web/src/components/Sidebar.tsx",
       "apps/web/src/components/ChatView.tsx",
       "apps/server/src/orchestration/Services/ProjectionSnapshotQuery.ts",
       "apps/server/src/provider/Layers/ClaudeAdapter.ts",
       "apps/server/src/codexAppServerManager.ts"
     ],
-    "changes": "Extend the Synara board and native thread navigation with ticket stages. Reuse provider selection, orchestration receipts, Git inspection and runtime permissions. The ticket record, handoff and evidence rules are new. T3 Sidebar and ChatView were checked for equivalents. No T3 runtime was transplanted."
+    "changes": "Extend the Synara board and native thread navigation with ticket stages. Reuse provider selection, orchestration receipts, Git inspection and runtime permissions. The ticket record, handoff and evidence rules are new. T3 Sidebar and ChatView were checked for equivalents. Adapt the text-box alignment from T3 WorkspaceBreadcrumb to center column labels and counts beside Synara status icons. No T3 runtime was transplanted."
   },
   "projectRemovalAndSqlite": {
     "date": "2026-12-16",

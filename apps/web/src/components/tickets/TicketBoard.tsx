@@ -122,9 +122,11 @@ function Column({
         isOver && allowed && "ring-1 ring-primary",
       )}
     >
-      <div className="flex h-8 shrink-0 items-center gap-2 px-1 pb-1">
+      <div className="flex h-8 shrink-0 items-center gap-2 px-1 pb-1 leading-none">
         <TicketBadge column={column} heading />
-        <span className="flex-1 text-ui-sm text-muted-foreground">{count}</span>
+        <span className="flex-1 text-ui-sm text-muted-foreground tabular-nums [text-box:trim-both_cap_alphabetic]">
+          {count}
+        </span>
         {column === "design" || column === "development" ? (
           <Button
             size="icon-xs"
