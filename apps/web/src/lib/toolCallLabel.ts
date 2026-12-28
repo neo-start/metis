@@ -350,6 +350,11 @@ const SYNARA_MCP_TOOL_PRESENTATIONS = {
     completed: "Metis diagnosed a thread",
     failed: "Metis couldn't diagnose a thread",
   },
+  synara_create_ticket: {
+    running: "Metis is drafting a ticket",
+    completed: "Metis prepared a ticket draft",
+    failed: "Metis couldn't prepare the ticket draft",
+  },
   synara_create_thread: {
     running: "Metis is creating a thread",
     completed: "Metis created a thread",

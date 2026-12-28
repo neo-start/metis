@@ -4,6 +4,7 @@ import {
   TicketCheck,
   TicketCommit,
   TrimmedNonEmptyString,
+  type OrchestrationProjectShell,
   type OrchestrationThread,
   type TicketPhase,
   type TicketReport,
@@ -13,6 +14,25 @@ import {
   type TurnId,
 } from "@synara/contracts";
 import { Schema } from "effect";
+import {
+  isOrdinaryProjectRow,
+  type SpaceAssignmentWorkspacePaths,
+} from "../orchestration/commandInvariants";
+
+export function isTicketProject(
+  project: OrchestrationProjectShell | undefined,
+  workspacePaths: SpaceAssignmentWorkspacePaths,
+): project is OrchestrationProjectShell {
+  return (
+    !!project &&
+    isOrdinaryProjectRow({
+      projectKind: project.kind,
+      projectTitle: project.title,
+      projectWorkspaceRoot: project.workspaceRoot,
+      workspacePaths,
+    })
+  );
+}
 
 export const initialWorkspace: TicketWorkspace = {
   defaults: {

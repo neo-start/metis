@@ -25,7 +25,7 @@ import { SearchInput } from "../ui/search-input";
 import { TicketBadge } from "./TicketBadge";
 import type { TicketEditor } from "./TicketDialog";
 import { copy, type TicketColumn } from "./ticketCopy";
-import { columnOf, currentStage, ticketAction } from "./useTickets";
+import { columnOf, currentStage, ticketAction, useTicketProjects } from "./useTickets";
 
 const columns = Object.keys(copy.states) as TicketColumn[];
 type Card = {
@@ -158,7 +158,7 @@ export function TicketBoard({
   edit: (editor: TicketEditor) => void;
 }) {
   const navigate = useNavigate();
-  const projects = useStore((s) => s.projects).filter((p) => p.kind === "project");
+  const projects = useTicketProjects();
   const threads = useStore((s) => s.sidebarThreadSummaryById);
   const [drag, setDrag] = useState<Card | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));

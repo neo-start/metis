@@ -3,6 +3,8 @@ import {
   type ComputerBuildSignature,
   COMPUTER_CONTROL_DENIED_ACTIVITY_KIND,
   COMPUTER_SETUP_REQUIRED_ACTIVITY_KIND,
+  TICKET_DRAFT_ACTIVITY,
+  TICKET_DRAFT_DISMISSED,
   isToolLifecycleItemType,
   STUDIO_OUTPUTS_ACTIVITY_KIND,
   type OrchestrationLatestTurnState,
@@ -381,6 +383,10 @@ function shouldKeepActivityForWorkLog(
   latestTurnId: TurnId | undefined,
   visibleTurnIds: ReadonlySet<TurnId | string> | undefined,
 ): boolean {
+  // Draft actions live above the composer, outside collapsed tool output.
+  if (activity.kind === TICKET_DRAFT_ACTIVITY || activity.kind === TICKET_DRAFT_DISMISSED)
+    return false;
+
   // Context lifecycle evidence must survive message visibility filters. It is
   // the durable explanation for why a turn may behave differently after reload.
   if (activity.kind === PROVIDER_CONTEXT_LIFECYCLE_ACTIVITY_KIND) {

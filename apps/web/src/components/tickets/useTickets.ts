@@ -5,13 +5,24 @@ import { useMemo } from "react";
 import { useKanbanUiStore } from "~/kanbanUiStore";
 import { ensureNativeApi } from "~/nativeApi";
 import { serverAuthSessionQueryOptions } from "~/lib/serverReactQuery";
+import { isOrdinarySpaceProject } from "~/lib/spaces";
 import { useStore } from "~/store";
+import { useWorkspacePathsStore } from "~/workspacePathsStore";
 import type { SidebarThreadSummary } from "~/types";
 import { hasUnseenCompletion, isThreadActivelyWorking } from "../Sidebar.logic";
 import { toastManager } from "../ui/toast";
 import { copy, type TicketColumn } from "./ticketCopy";
 
 const key = ["metis", "tickets"] as const;
+export function useTicketProjects() {
+  const paths = useWorkspacePathsStore();
+  const projects = useStore((s) => s.projects);
+  return useMemo(
+    () => projects.filter((project) => isOrdinarySpaceProject(project, paths)),
+    [paths, projects],
+  );
+}
+
 export const currentStage = (ticket: WorkTicket) =>
   ticket.stages.findLast((s) => s.launch !== "failed")!;
 export function columnOf(ticket: WorkTicket): TicketColumn {

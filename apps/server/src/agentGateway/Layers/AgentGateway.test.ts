@@ -25,6 +25,7 @@ import {
   ModelSelection,
   ProjectId,
   THREAD_GOAL_MAX_CHARS,
+  TicketDraftActivity,
   ThreadId,
   TurnId,
 } from "@synara/contracts";
@@ -537,7 +538,9 @@ function makeHarnessLayer(
       Effect.succeed(
         projectId === (PROJECT_ID as string)
           ? Option.some(makeProjectShell(options.projectScripts))
-          : Option.none<OrchestrationProjectShell>(),
+          : Option.fromNullishOr(
+              options.extraProjects?.find((project) => project.id === projectId),
+            ),
       ),
     getThreadDetailById: (threadId: ThreadIdType) =>
       Effect.sync(() => {
@@ -2025,6 +2028,7 @@ describe("AgentGateway", () => {
         "synara_wait_for_threads",
         "synara_create_threads",
         "synara_create_thread",
+        "synara_create_ticket",
         "synara_send_message",
         "synara_send_feishu",
         "synara_feishu_status",
@@ -2600,6 +2604,135 @@ describe("AgentGateway", () => {
         (payload.findings as Array<{ code: string }>).map((finding) => finding.code),
         ["provider_delivery_blocked", "THREAD_STREAM_CAPACITY_EXCEEDED"],
       );
+    }).pipe(Effect.provide(gatewayLayer));
+  });
+
+  const ticketArgs = {
+    title: "  日历同步  ",
+    requirements: "  支持多个日历  ",
+    criteria: ["不重复导入", " 可以撤销 "],
+  };
+
+  it.effect(
+    "drafts scoped tickets in Chats without starting work or choosing an arbitrary project",
+    () => {
+      const chat = {
+        ...makeProjectShell(),
+        id: ProjectId.makeUnsafe("chats"),
+        kind: "chat" as const,
+      };
+      const home = {
+        ...makeProjectShell(),
+        id: ProjectId.makeUnsafe("legacy-home"),
+        title: "Home",
+        workspaceRoot: realpathSync(homedir()),
+      };
+      const { gatewayLayer, makeHarness } = makeHarnessLayer(
+        [makeThreadShell("thread-parent", { projectId: chat.id })],
+        [],
+        { extraProjects: [chat, home] },
+      );
+      return Effect.gen(function* () {
+        const harness = yield* makeHarness;
+        const call = (args: Record<string, unknown>) =>
+          harness.callTool({ token: "token-parent", name: "synara_create_ticket", args });
+        const response = yield* call(ticketArgs);
+        assert.isFalse(isToolError(response.result), toolErrorText(response.result));
+        const result = toolResultJson(response.result);
+        assert.equal(result.status, "pending_confirmation");
+        assert.isNull(result.projectId);
+        assert.equal(result.start, "design");
+        const retry = yield* call({ ...ticketArgs, start: "design" });
+        assert.equal(toolResultJson(retry.result).draftId, result.draftId);
+        assert.equal(harness.dispatched[0]!.commandId, harness.dispatched[1]!.commandId);
+        const targeted = yield* call({
+          ...ticketArgs,
+          projectId: PROJECT_ID,
+          ref: "CAL-3",
+          start: "development",
+        });
+        const target = toolResultJson(targeted.result);
+        assert.notEqual(target.draftId, result.draftId);
+        assert.equal(target.projectId, PROJECT_ID);
+        assert.lengthOf(harness.dispatched, 3);
+        for (const command of harness.dispatched) {
+          if (command.type !== "thread.activity.append")
+            assert.fail("Only a draft may be recorded");
+          assert.equal(command.threadId, "thread-parent");
+          assert.isTrue(command.requireUnarchived);
+          const draft = Schema.decodeUnknownSync(TicketDraftActivity)(command.activity);
+          assert.equal(command.activity.summary, draft.payload.title);
+          assert.equal(draft.payload.title, "日历同步");
+          assert.equal(draft.payload.requirements, "支持多个日历");
+          assert.deepEqual(draft.payload.criteria, ["不重复导入", "可以撤销"]);
+          if (draft.id === target.draftId) {
+            assert.equal(draft.payload.ref, "CAL-3");
+            assert.equal(draft.payload.start, "development");
+            assert.equal(draft.payload.projectId, PROJECT_ID);
+          } else {
+            assert.equal(draft.id, result.draftId);
+            assert.isUndefined(draft.payload.projectId);
+          }
+        }
+        for (const projectId of [chat.id, home.id]) {
+          const invalid = yield* call({ ...ticketArgs, projectId });
+          assert.isTrue(isToolError(invalid.result));
+        }
+        assert.lengthOf(harness.dispatched, 3);
+      }).pipe(Effect.provide(gatewayLayer));
+    },
+  );
+
+  it.effect(
+    "defaults to the caller project and rejects invalid ticket inputs and unauthorized writes",
+    () => {
+      const { gatewayLayer, makeHarness } = makeHarnessLayer(baseThreads);
+      return Effect.gen(function* () {
+        const harness = yield* makeHarness;
+        const call = (args: Record<string, unknown>, token = "token-parent") =>
+          harness.callTool({ token, name: "synara_create_ticket", args });
+        const denied = yield* call(ticketArgs, "token-parent-readonly");
+        assert.isTrue(isToolError(denied.result));
+        for (const patch of [
+          { projectId: "missing" },
+          { title: " " },
+          { requirements: "" },
+          { criteria: [] },
+          { criteria: ["  "] },
+          { criteria: Array.from({ length: 51 }, (_, index) => String(index)) },
+          { criteria: ["a", " a "] },
+          { criteria: ["a\nb"] },
+          { criteria: ["f".repeat(2001)] },
+          { start: "ready" },
+          { confirmed: true },
+          { sourceThreadId: "other" },
+          { models: {} },
+        ]) {
+          const invalid = yield* call({ ...ticketArgs, ...patch });
+          assert.isTrue(isToolError(invalid.result));
+        }
+        assert.lengthOf(harness.dispatched, 0);
+        const valid = yield* call(ticketArgs);
+        assert.equal(toolResultJson(valid.result).projectId, PROJECT_ID);
+        const repeat = yield* call({ ...ticketArgs, projectId: PROJECT_ID });
+        assert.equal(toolResultJson(valid.result).draftId, toolResultJson(repeat.result).draftId);
+      }).pipe(Effect.provide(gatewayLayer));
+    },
+  );
+
+  it.effect("requires an active turn for a ticket draft", () => {
+    const { gatewayLayer, makeHarness } = makeHarnessLayer([
+      makeThreadShell("thread-parent", { latestTurn: null }),
+    ]);
+    return Effect.gen(function* () {
+      const harness = yield* makeHarness;
+      const denied = yield* harness.callTool({
+        token: "token-parent",
+        name: "synara_create_ticket",
+        args: ticketArgs,
+      });
+      assert.isTrue(isToolError(denied.result));
+      assert.lengthOf(harness.dispatched, 0);
     }).pipe(Effect.provide(gatewayLayer));
   });
 

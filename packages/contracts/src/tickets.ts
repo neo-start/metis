@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import {
+  EventId,
   IsoDateTime,
   NonNegativeInt,
   ProjectId,
@@ -27,6 +28,22 @@ export const TicketCommit = Schema.String.check(
 export const TicketCriteria = Schema.Array(
   TrimmedNonEmptyString.check(Schema.isMaxLength(2000)),
 ).check(Schema.isMinLength(1), Schema.isMaxLength(50));
+export const TicketDraft = Schema.Struct({
+  projectId: Schema.optionalKey(ProjectId),
+  ref: Schema.optionalKey(TicketRef),
+  title: TicketTitle,
+  requirements: TrimmedNonEmptyString.check(Schema.isMaxLength(32000)),
+  criteria: TicketCriteria,
+  start: Schema.optionalKey(Schema.Literals(["design", "development"])),
+});
+export const TICKET_DRAFT_ACTIVITY = "ticket.drafted";
+export const TICKET_DRAFT_DISMISSED = "ticket.draft.dismissed";
+export const TicketDraftActivity = Schema.Struct({
+  id: EventId.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
+  kind: Schema.Literal(TICKET_DRAFT_ACTIVITY),
+  payload: TicketDraft,
+});
+export type TicketDraftActivity = typeof TicketDraftActivity.Type;
 export const TicketCheck = Schema.Struct({
   result: Schema.Literals(["pass", "fail", "blocked"]),
   evidence: TrimmedNonEmptyString.check(Schema.isMaxLength(4000)),
@@ -101,6 +118,7 @@ export const TicketOperation = Schema.Union([
     sourceThreadId: Schema.optional(ThreadId),
     start: Schema.Literals(["design", "development", "ready"]),
     requirements: Schema.String.check(Schema.isMaxLength(32000)),
+    criteria: Schema.optional(TicketCriteria),
     models: TicketModels,
   }),
   Schema.Struct({

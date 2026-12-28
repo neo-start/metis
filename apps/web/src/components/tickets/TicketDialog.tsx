@@ -5,6 +5,7 @@ import {
   MODEL_OPTIONS_BY_PROVIDER,
   type ModelSelection,
   type ProjectId,
+  type TicketDraftActivity,
   type TicketPhase,
   type TicketWorkspace,
   type WorkTicket,
@@ -19,7 +20,6 @@ import { useKanbanUiStore } from "~/kanbanUiStore";
 import { newCommandId } from "~/lib/utils";
 import { ensureNativeApi } from "~/nativeApi";
 import { buildModelSelection } from "~/providerModelOptions";
-import { useStore } from "~/store";
 import type { Thread } from "~/types";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { KanbanTaskProjectPicker } from "../kanban/KanbanTaskProjectPicker";
@@ -36,7 +36,7 @@ import {
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
 import { copy } from "./ticketCopy";
-import { currentStage, useTicketMutation } from "./useTickets";
+import { currentStage, useTicketMutation, useTicketProjects } from "./useTickets";
 
 export type TicketEditor =
   | {
@@ -45,6 +45,7 @@ export type TicketEditor =
       source?: Thread;
       start?: "design" | "development";
     }
+  | { kind: "draft"; activity: TicketDraftActivity }
   | { kind: "settings"; projectId: ProjectId | null }
   | { kind: "models" | "append"; ticket: WorkTicket }
   | { kind: "advance"; ticket: WorkTicket; phase: TicketPhase; label: string };
@@ -109,6 +110,29 @@ function defaults(workspace: TicketWorkspace, id: ProjectId | null) {
   return workspace.projects.find((p) => p.projectId === id)?.models ?? workspace.defaults;
 }
 
+function editorLabels(editor: TicketEditor): [string, string, string] {
+  switch (editor.kind) {
+    case "create":
+      return editor.source
+        ? [copy.convert, copy.preserve, copy.convert]
+        : [copy.create, copy.createHint, copy.create];
+    case "draft":
+      return [copy.draft, copy.draftHint, copy.confirmDraft];
+    case "settings":
+      return [copy.settings, copy.settingsHint, copy.save];
+    case "models":
+      return [copy.models, copy.modelHint, copy.save];
+    case "append":
+      return [copy.append, copy.appendHint, copy.save];
+    case "advance":
+      return [
+        editor.label,
+        editor.phase === "review" ? copy.reviewHint : copy.handoffHint,
+        copy.confirm,
+      ];
+  }
+}
+
 export function TicketDialog({
   editor,
   workspace,
@@ -120,38 +144,52 @@ export function TicketDialog({
 }) {
   const navigate = useNavigate();
   const mutation = useTicketMutation(close);
-  const [requestId] = useState(newCommandId);
-  const projects = useStore((s) => s.projects).filter((p) => p.kind === "project");
+  const proposal = editor.kind === "draft" ? editor.activity : null;
+  const draft = proposal?.payload;
+  const creating = editor.kind === "create" || editor.kind === "draft";
+  const [requestId] = useState(() => proposal?.id ?? newCommandId());
+  const projects = useTicketProjects();
   const ticket = "ticket" in editor ? editor.ticket : null;
   const source = editor.kind === "create" ? editor.source : undefined;
-  const [projectId, setProject] = useState(() =>
-    "projectId" in editor ? (editor.projectId ?? projects[0]?.id ?? null) : editor.ticket.projectId,
-  );
+  const [projectId, setProject] = useState(() => {
+    if (editor.kind === "draft") return editor.activity.payload.projectId ?? null;
+    return "projectId" in editor
+      ? (editor.projectId ?? projects[0]?.id ?? null)
+      : editor.ticket.projectId;
+  });
   const project = projects.find((p) => p.id === projectId);
   const [personal, setPersonal] = useState(editor.kind === "settings" && !editor.projectId);
-  const [ref, setRef] = useState(source?.title.match(/^[a-z]+-\d+\b/i)?.[0] ?? "");
-  const [title, setTitle] = useState(() =>
-    (source?.title.slice(ref.length).replace(/^[\s·:：-]+/, "") || source?.title || "").slice(
-      0,
-      180,
-    ),
+  const [ref, setRef] = useState(draft?.ref ?? source?.title.match(/^[a-z]+-\d+\b/i)?.[0] ?? "");
+  const [title, setTitle] = useState(
+    () =>
+      draft?.title ??
+      (source?.title.slice(ref.length).replace(/^[\s·:：-]+/, "") || source?.title || "").slice(
+        0,
+        180,
+      ),
   );
   const append = editor.kind === "append" ? editor.ticket : null;
   const [requirements, setRequirements] = useState(() =>
-    append ? (useKanbanUiStore.getState().ticketDrafts[append.id] ?? "") : "",
+    append
+      ? (useKanbanUiStore.getState().ticketDrafts[append.id] ?? "")
+      : (draft?.requirements ?? ""),
   );
   const [start, setStart] = useState<keyof typeof copy.starts>(
-    editor.kind === "create" ? (editor.start ?? "design") : "design",
+    editor.kind === "create" ? (editor.start ?? "design") : (draft?.start ?? "design"),
   );
   const [models, setModels] = useState(
     ticket?.models ?? defaults(workspace, personal ? null : projectId),
   );
   const [criteria, setCriteria] = useState(
-    ticket?.stages.findLast((s) => s.criteria)?.criteria?.join("\n") ?? "",
+    (draft?.criteria ?? ticket?.stages.findLast((s) => s.criteria)?.criteria)?.join("\n") ?? "",
   );
+  const criteriaLines = criteria
+    .split("\n")
+    .map((c) => c.trim())
+    .filter(Boolean);
   const [base, setBase] = useState<string | null>(null);
   const duplicate =
-    editor.kind === "create" && ref.trim()
+    creating && ref.trim()
       ? workspace.tickets.find(
           (t) => t.projectId === projectId && t.ref === ref.trim().toUpperCase(),
         )
@@ -180,32 +218,12 @@ export function TicketDialog({
     },
   });
   const info = prepare.data;
-  const label =
-    editor.kind === "create"
-      ? source
-        ? copy.convert
-        : copy.create
-      : editor.kind === "settings"
-        ? copy.settings
-        : editor.kind === "models"
-          ? copy.models
-          : editor.kind === "advance"
-            ? editor.label
-            : copy.append;
-  const description =
-    editor.kind === "create"
-      ? source
-        ? copy.preserve
-        : copy.createHint
-      : editor.kind === "settings"
-        ? copy.settingsHint
-        : editor.kind === "models"
-          ? copy.modelHint
-          : append
-            ? copy.appendHint
-            : review
-              ? copy.reviewHint
-              : copy.handoffHint;
+  const [label, description, confirm] = editorLabels(editor);
+  const canCreate =
+    project &&
+    title.trim() &&
+    (source || requirements.trim()) &&
+    (!draft || criteriaLines.length > 0);
   const submit = () => {
     if (mutation.isPending) return;
     if (duplicate) {
@@ -236,16 +254,18 @@ export function TicketDialog({
           models,
         });
         break;
+      case "draft":
       case "create":
-        if (projectId && title.trim() && (source || requirements.trim()))
+        if (canCreate)
           mutation.mutate({
             action: "create",
             requestId,
-            projectId,
+            projectId: project.id,
             title: title.trim(),
             start,
             models,
             requirements,
+            ...(draft ? { criteria: criteriaLines } : {}),
             ...(source ? { sourceThreadId: source.id } : {}),
             ...(ref.trim() ? { ref: ref.trim() } : {}),
           });
@@ -264,10 +284,7 @@ export function TicketDialog({
               ? {
                   candidate: info.candidate,
                   base: base ?? info.base,
-                  criteria: criteria
-                    .split("\n")
-                    .map((c) => c.trim())
-                    .filter(Boolean),
+                  criteria: criteriaLines,
                 }
               : {}),
           });
@@ -330,7 +347,7 @@ export function TicketDialog({
               )}
             </div>
           ) : null}
-          {editor.kind === "create" ? (
+          {creating ? (
             <>
               <Field title={copy.title}>
                 <Input
@@ -446,23 +463,25 @@ export function TicketDialog({
                     />
                   </Field>
                   <p className="text-ui-xs text-muted-foreground">{copy.baseHint}</p>
-                  <Field title={copy.criteria}>
-                    <Textarea
-                      placeholder={copy.criterionHint}
-                      value={criteria}
-                      onChange={(e) => setCriteria(e.target.value)}
-                    />
-                  </Field>
                 </>
               ) : null}
             </>
+          ) : null}
+          {draft || (review && info?.candidate) ? (
+            <Field title={copy.criteria}>
+              <Textarea
+                placeholder={copy.criterionHint}
+                value={criteria}
+                onChange={(e) => setCriteria(e.target.value)}
+              />
+            </Field>
           ) : null}
           {!append ? (
             <div className="divide-y rounded-lg border border-border px-3">
               {TICKET_PHASES.filter((phase) =>
                 advance
                   ? phase === advance.phase
-                  : editor.kind !== "create" || start === "design" || phase !== "design",
+                  : !creating || start === "design" || phase !== "design",
               ).map((phase) => (
                 <PhasePicker
                   key={phase}
@@ -506,9 +525,7 @@ export function TicketDialog({
               mutation.isPending ||
               (!personal && !projectId) ||
               (!!append && !requirements.trim()) ||
-              (!duplicate &&
-                editor.kind === "create" &&
-                (!title.trim() || (!source && !requirements.trim()))) ||
+              (!duplicate && creating && !canCreate) ||
               (!!advance &&
                 (!info?.handoffVersion ||
                   (review &&
@@ -518,13 +535,7 @@ export function TicketDialog({
             }
             onClick={submit}
           >
-            {duplicate
-              ? copy.duplicate
-              : advance
-                ? copy.confirm
-                : editor.kind === "create"
-                  ? label
-                  : copy.save}
+            {duplicate ? copy.duplicate : confirm}
           </Button>
         </DialogFooter>
       </DialogPopup>

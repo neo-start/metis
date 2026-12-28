@@ -159,6 +159,8 @@ export class TicketStore {
           throw new Error("请求编号已使用。");
         return { workspace, threadId: latestStage(prior).threadId };
       }
+      if (input.criteria && new Set(input.criteria).size !== input.criteria.length)
+        throw new Error("请合并重复的验收项。");
     }
     if (input.action === "create") {
       const root = await this.host.project(input.projectId);
@@ -193,6 +195,7 @@ export class TicketStore {
         phase,
         model,
         createdAt: new Date().toISOString(),
+        ...(input.criteria ? { criteria: input.criteria } : {}),
         ...(input.start === "ready" ? { converted: true } : { base: await this.host.head(cwd) }),
       };
       const ticket: WorkTicket = {
@@ -304,8 +307,6 @@ export class TicketStore {
     }
     if (review && input.base && version.base !== input.base)
       throw new Error("请使用早于候选版本的基线提交。");
-    if (review && new Set(input.criteria).size !== input.criteria?.length)
-      throw new Error("请合并重复的验收项。");
     const stage: TicketStage = {
       requestId: input.requestId,
       threadId: review ? newReviewId() : ThreadId.makeUnsafe(randomUUID()),

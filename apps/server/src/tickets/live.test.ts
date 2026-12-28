@@ -6,21 +6,25 @@ import {
   CommandId,
   MessageId,
   ProjectId,
+  TICKET_DRAFT_DISMISSED,
+  TicketDraftActivity,
   ThreadId,
   TurnId,
   type OrchestrationCommand,
   type TicketOperation,
   type TicketStage,
 } from "@synara/contracts";
-import { Effect, Layer, ManagedRuntime, Stream } from "effect";
+import { Effect, Layer, ManagedRuntime, Option, Schema, Stream } from "effect";
 import { expect, it } from "vitest";
 import { ServerConfig } from "../config";
+import { makeCreateTicketTool } from "../agentGateway/ticketTool";
 import { GitCoreLive } from "../git/Layers/GitCore";
 import { GitCore } from "../git/Services/GitCore";
 import { OrchestrationEngineLive } from "../orchestration/Layers/OrchestrationEngine";
 import { OrchestrationProjectionPipelineLive } from "../orchestration/Layers/ProjectionPipeline";
 import { OrchestrationProjectionSnapshotQueryLive } from "../orchestration/Layers/ProjectionSnapshotQuery";
 import { OrchestrationEngineService } from "../orchestration/Services/OrchestrationEngine";
+import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSnapshotQuery";
 import { OrchestrationCommandReceiptRepositoryLive } from "../persistence/Layers/OrchestrationCommandReceipts";
 import { OrchestrationEventStoreLive } from "../persistence/Layers/OrchestrationEventStore";
 import { ProjectionTurnRepositoryLive } from "../persistence/Layers/ProjectionTurns";
@@ -80,6 +84,112 @@ function runtimeForTickets() {
 type Send<T = OrchestrationCommand> = T extends { createdAt: string }
   ? Omit<T, "commandId" | "createdAt">
   : never;
+
+it("projects only one draft on retry and keeps a dismissal after another delivery", async () => {
+  const runtime = runtimeForTickets();
+  try {
+    const engine = await runtime.runPromise(Effect.service(OrchestrationEngineService));
+    const query = await runtime.runPromise(Effect.service(ProjectionSnapshotQuery));
+    const config = await runtime.runPromise(Effect.service(ServerConfig));
+    const store = await runtime.runPromise(Effect.service(TicketService));
+    const projectId = ProjectId.makeUnsafe("draft-project");
+    const threadId = ThreadId.makeUnsafe("ordinary-chat");
+    const send = (body: Send) =>
+      runtime.runPromise(
+        engine.dispatch({
+          ...body,
+          commandId: CommandId.makeUnsafe(randomUUID()),
+          createdAt: new Date().toISOString(),
+        }),
+      );
+    await send({
+      type: "project.create",
+      projectId,
+      title: "Project",
+      workspaceRoot: config.baseDir,
+      defaultModelSelection: null,
+    });
+    await send({
+      type: "thread.create",
+      threadId,
+      projectId,
+      title: "Original chat",
+      modelSelection: initialWorkspace.defaults.development,
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      envMode: "local",
+      branch: null,
+      worktreePath: null,
+    });
+    const tool = makeCreateTicketTool({
+      requireThreadShell: () =>
+        query.getThreadShellById(threadId).pipe(Effect.map(Option.getOrThrow)),
+      snapshotQuery: query,
+      orchestrationEngine: engine,
+      workspacePaths: config,
+    });
+    const propose = async () => {
+      const result = await runtime.runPromise(
+        tool.handler(
+          {
+            title: "跨日提醒",
+            requirements: "零点后继续显示提醒",
+            criteria: ["跨日不重复发送"],
+          },
+          {
+            principal: {
+              kind: "provider-session",
+              sessionKey: "chat",
+              threadId,
+              provider: "codex",
+              turnId: "turn",
+            },
+            callerThreadId: threadId,
+            callerThreadLabel: null,
+            callerSessionKey: "chat",
+            callerProvider: "codex",
+            callerCapabilities: new Set(["thread:write"]),
+            callerTurnId: "turn",
+            jsonRpcRequestId: 1,
+            assertCallerTurnActive: () => Effect.void,
+          },
+        ),
+      );
+      expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
+    };
+    const read = async () =>
+      Option.getOrThrow(await runtime.runPromise(query.getThreadDetailById(threadId)));
+    await propose();
+    await propose();
+    const pending = await read();
+    expect(pending.activities).toHaveLength(1);
+    const draft = Schema.decodeUnknownSync(TicketDraftActivity)(pending.activities[0]);
+    expect(draft.payload.projectId).toBe(projectId);
+    await send({
+      type: "thread.activity.append",
+      threadId,
+      requireUnarchived: true,
+      activity: {
+        id: draft.id,
+        kind: TICKET_DRAFT_DISMISSED,
+        tone: "info",
+        summary: "Dismissed",
+        payload: { title: draft.payload.title },
+        turnId: null,
+        createdAt: new Date().toISOString(),
+      },
+    });
+    await propose();
+    const dismissed = await read();
+    expect(dismissed.activities.map((a) => a.kind)).toEqual([TICKET_DRAFT_DISMISSED]);
+    expect(dismissed.messages).toHaveLength(0);
+    expect((await store.run({ action: "list" })).workspace.tickets).toHaveLength(0);
+    expect((await runtime.runPromise(engine.getReadModel())).threads).toHaveLength(1);
+  } finally {
+    await runtime.dispose();
+  }
+}, 30000);
+
 it("hands off a real thread through SQLite, carries follow-ups, and binds independent reports to the reviewed Git commit", async () => {
   const runtime = runtimeForTickets();
   try {
@@ -130,12 +240,20 @@ it("hands off a real thread through SQLite, carries follow-ups, and binds indepe
       title: "Task",
       ref: "ABC-1",
       requirements: "original",
+      criteria: ["confirm receipt", "prevent repeats"],
       models: initialWorkspace.defaults,
       start: "design",
     };
     const [first, duplicate] = await Promise.all([service.run(create), service.run(create)]);
     expect(first.threadId).toBe(duplicate.threadId);
     const design = latestStage(first.workspace.tickets[0]!);
+    expect(design.criteria).toEqual(create.criteria);
+    const designThread = (await runtime.runPromise(engine.getReadModel())).threads.find(
+      (t) => t.id === design.threadId,
+    );
+    expect(designThread?.messages[0]?.text).toContain(
+      '"criteria":["confirm receipt","prevent repeats"]',
+    );
     const complete = async (
       stage: TicketStage,
       reply: string,
@@ -255,6 +373,7 @@ it("hands off a real thread through SQLite, carries follow-ups, and binds indepe
       (t) => t.id === dev.threadId,
     )?.messages[0]?.text;
     expect(devPrompt).toContain('"requirements":"original"');
+    expect(devPrompt).toContain('"previousCriteria":["confirm receipt","prevent repeats"]');
     expect(devPrompt).toContain("keep original behavior");
     expect(devPrompt).toContain("revised design");
     expect(devPrompt).toContain(note.text);

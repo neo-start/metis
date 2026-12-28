@@ -21,7 +21,7 @@ import { ProviderHealth } from "../provider/Services/ProviderHealth";
 import { ProviderDiscoveryService } from "../provider/Services/ProviderDiscoveryService";
 import { TicketService, TicketStore, type TicketHost } from "./TicketService";
 import { canReview } from "./reviewPolicy";
-import { blocked, latestStage, readReport, stageMessageId } from "./workflow";
+import { blocked, isTicketProject, latestStage, readReport, stageMessageId } from "./workflow";
 
 export const TicketServiceLive = Layer.effect(
   TicketService,
@@ -76,7 +76,7 @@ export const TicketServiceLive = Layer.effect(
     };
     const project: TicketHost["project"] = async (id) => {
       const entry = Option.getOrUndefined(await run(query.getProjectShellById(id)));
-      if (!entry || entry.kind !== "project") throw new Error("请选择一个有效的本地代码项目。");
+      if (!isTicketProject(entry, config)) throw new Error("请选择一个有效的本地代码项目。");
       return entry.workspaceRoot;
     };
     const cwd: TicketHost["cwd"] = (root, thread) => {

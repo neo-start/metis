@@ -4,6 +4,7 @@ import { generateRouterMessage } from "../../router/routerGeneration.ts";
 import { presentRouterResponse, routerResultInput } from "../../router/RouterPresentation.ts";
 import { GatewayToolError } from "../toolRuntime.ts";
 import { makeThoughtTools } from "../thoughtTools.ts";
+import { makeCreateTicketTool } from "../ticketTool.ts";
 import { MetisControllerService } from "../../metis/MetisControllerService.ts";
 import { makeMetisTools } from "../metisTools.ts";
 import { PeerService } from "../../peers/PeerService.ts";
@@ -1245,6 +1246,12 @@ export const makeAgentGateway = Effect.gen(function* () {
     ...diagnosticTools,
     createThreads,
     createThread,
+    makeCreateTicketTool({
+      requireThreadShell,
+      snapshotQuery,
+      orchestrationEngine,
+      workspacePaths: serverConfig,
+    }),
     sendMessage,
     interruptThread,
     setThreadTitle,

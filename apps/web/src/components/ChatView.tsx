@@ -1,5 +1,6 @@
 import { useTickets, currentStage } from "./tickets/useTickets";
 import { ConvertTicket, TicketChat } from "./tickets/TicketChat";
+import { TicketDrafts } from "./tickets/TicketDrafts";
 import { type LegendListRef } from "@legendapp/list/react";
 import {
   parseComputerInvocation,
@@ -5514,6 +5515,14 @@ export default function ChatView({
           data-chat-pane-scope={paneScopeId}
         >
           <ComposerColumnFrame>
+            {ticketData.workspace && !serverThread?.archivedAt ? (
+              <TicketDrafts
+                key={threadId}
+                threadId={threadId}
+                activities={threadActivities}
+                workspace={ticketData.workspace}
+              />
+            ) : null}
             {/* A bare wrapper keeps the normal-flow panels' -mb-px seam onto the input shell
                 via margin collapse. */}
             <div>
@@ -6026,6 +6035,7 @@ export default function ChatView({
             serverThread &&
             ticketData.workspace &&
             activeProject?.kind === "project" &&
+            !isContainerLandingProject &&
             !serverThread.parentThreadId &&
             !serverThread.sidechatSourceThreadId &&
             !serverThread.archivedAt &&

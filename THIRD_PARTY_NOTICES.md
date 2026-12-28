@@ -192,3 +192,5 @@ No additional third-party implementation or dependency was imported. Source path
 and adaptations are recorded in `docs/workbench/upstream.json`.
 
 The local ticket workflow extends the Synara Kanban board, chat, sidebar and provider adapters reviewed at `ec3b1f6ef9c2f656f26dd9711339fe1265d8cb5c`. The T3 Code sidebar and chat at `f5ef0ddb90a8c36584e181b1913e7b8a5df30ffc` were checked for an equivalent. Ticket column headers adapt the text alignment from T3 Code’s `WorkspaceBreadcrumb.tsx` at that revision. No T3 runtime was copied. Source paths and adaptations are recorded under `localTickets` in `docs/workbench/upstream.json`.
+
+Chat ticket drafts reuse Synara’s `apps/server/src/agentGateway/Layers/AgentGateway.ts` and `apps/web/src/components/chat/ComposerColumnFrame.tsx` and adapt the durable activity pattern in `apps/server/src/automation/proposalActivity.ts` at the same Synara revision. We reviewed T3 Code’s `apps/web/src/components/chat/ProposedPlanCard.tsx` at the revision above for confirmation behavior. The existing Metis ticket dialog handles owner approval.

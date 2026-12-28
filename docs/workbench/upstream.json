@@ -11,11 +11,15 @@
       "apps/web/src/components/WorkspaceBreadcrumb.tsx",
       "apps/web/src/components/Sidebar.tsx",
       "apps/web/src/components/ChatView.tsx",
+      "apps/web/src/components/chat/ComposerColumnFrame.tsx",
+      "apps/web/src/components/chat/ProposedPlanCard.tsx",
+      "apps/server/src/agentGateway/Layers/AgentGateway.ts",
+      "apps/server/src/automation/proposalActivity.ts",
       "apps/server/src/orchestration/Services/ProjectionSnapshotQuery.ts",
       "apps/server/src/provider/Layers/ClaudeAdapter.ts",
       "apps/server/src/codexAppServerManager.ts"
     ],
-    "changes": "Extend the Synara board and native thread navigation with ticket stages. Reuse provider selection, orchestration receipts, Git inspection and runtime permissions. The ticket record, handoff and evidence rules are new. T3 Sidebar and ChatView were checked for equivalents. Adapt the text-box alignment from T3 WorkspaceBreadcrumb to center column labels and counts beside Synara status icons. No T3 runtime was transplanted."
+    "changes": "Extend the Synara board and native thread navigation with ticket stages. Reuse provider selection, orchestration receipts, Git inspection and runtime permissions. The ticket record, handoff and evidence rules are new. T3 Sidebar and ChatView were checked for equivalents. Adapt the text-box alignment from T3 WorkspaceBreadcrumb to center column labels and counts beside Synara status icons. Chat drafts reuse the Synara gateway, durable proposal activity pattern and composer frame. T3 ProposedPlanCard was reviewed for confirmation behavior. Creation stays in the Metis owner dialog. No T3 runtime was transplanted."
   },
   "projectRemovalAndSqlite": {
     "date": "2026-12-16",
