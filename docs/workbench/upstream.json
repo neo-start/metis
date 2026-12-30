@@ -12,7 +12,7 @@
       "apps/server/src/provider/Layers/claudeUsageLimits.ts",
       "apps/server/src/provider/Layers/codexUsageLimits.ts"
     ],
-    "changes": "Reuse Synara's usage selectors, account probes and process launcher. Adapt the T3 Claude SDK usage read and scoped windows for confirmed logins without readable OAuth tokens. Check live Codex plan and account expiry evidence before hiding inactive subscriptions."
+    "changes": "Reuse Synara's usage selectors, account probes and process launcher. Adapt the Claude SDK usage request and model-specific windows for authenticated CLI accounts with private credentials. Check the live Codex plan and account expiry before hiding inactive subscriptions."
   },
   "localTickets": {
     "reviewedSynaraCommit": "ec3b1f6ef9c2f656f26dd9711339fe1265d8cb5c",

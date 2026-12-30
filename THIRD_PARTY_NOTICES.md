@@ -9,6 +9,11 @@ The following modules are adapted directly from [T3 Code](https://github.com/pin
 | packages/shared/src/workbenchThreadSort.ts        | packages/client-runtime/src/state/threadSort.ts | Extract timestamp and stable sorting functions; local structural sort-order type; omit unused pin/reorder functions; use non-mutating toSorted for local lint policy |
 | apps/web/src/components/HighlightedSearchText.tsx | apps/web/src/components/ThreadSearchMatch.tsx   | Export existing highlighter; omit unused excerpt wrapper                                                                                                             |
 
+At the same commit, `apps/server/src/provider/Layers/ClaudeProvider.ts` and
+`apps/server/src/provider/Layers/claudeUsageLimits.ts` supplied the SDK usage request
+and per-model weekly limits adapted for `apps/server/src/providerUsage/providers/claude.ts`.
+Metis uses its existing login checks and usage snapshots.
+
 `packages/shared/src/workbenchRemote.ts` reuses `packages/shared/src/relayUrl.ts` and the fragment-token setter from `packages/shared/src/remote.ts` at the same T3 commit; the pairing pathname is adapted to Synara `/pair`. `scripts/workbench-remote.ts` follows the connector invocation in T3 `apps/server/src/cloud/ManagedEndpointRuntime.ts` (token in environment, `cloudflared tunnel run`); it uses Synara process boundaries and intentionally does not include T3 provisioning or its supervisor service.
 
 The standalone mobile proposal uses Tabler icons from the installed `@tabler/icons-react` package. The icon MIT license is retained at `docs/workbench/mobile-preview/TABLER-LICENSE`. No Termany source is included.
@@ -22,10 +27,7 @@ The Workbench overview supplies the shared sorter with its latest execution/acti
 The provider usage overview extends Synara's `packages/shared/src/providerUsage.ts` and
 `apps/server/src/providerUsage/providers/{codex,claude}.ts` at
 `ec3b1f6ef9c2f656f26dd9711339fe1265d8cb5c`. Claude Code usage reuses the SDK probe
-from Synara's `apps/server/src/provider/Layers/ProviderHealth.ts`. The SDK usage read
-and scoped windows follow T3 Code's `apps/server/src/provider/Layers/ClaudeProvider.ts`
-and `claudeUsageLimits.ts` at `f5ef0ddb90a8c36584e181b1913e7b8a5df30ffc`, adapted
-to the existing Metis usage snapshots and login checks.
+and process launcher from `apps/server/src/provider/Layers/{ProviderHealth,ClaudeAdapter}.ts`.
 
 ## Agent Orchestrator design reference
 
