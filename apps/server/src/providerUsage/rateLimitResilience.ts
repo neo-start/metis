@@ -32,6 +32,8 @@ export interface RateLimitResilience {
   serveDuringCooldown(key: string, nowMs: number): ServerProviderUsageSnapshot | null;
   /** Record a clean fetch and clear any cooldown for `key`. */
   rememberLastGood(key: string, snapshot: ServerProviderUsageSnapshot, nowMs: number): void;
+  /** Discard an account's old limits when its login or subscription is rejected. */
+  forget(key: string): void;
   /** Begin a cooldown for `key` honoring Retry-After (clamped), then return the snapshot to serve. */
   enterCooldown(
     key: string,
@@ -108,6 +110,9 @@ export function createRateLimitResilience(options: {
       const entry = entryFor(key, nowMs);
       entry.lastGoodSnapshot = snapshot;
       entry.cooldownUntilMs = 0;
+    },
+    forget(key) {
+      store.delete(key);
     },
     enterCooldown(key, nowMs, retryAfterMs) {
       const entry = entryFor(key, nowMs);

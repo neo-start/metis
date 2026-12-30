@@ -70,7 +70,7 @@ export async function writeJsonFileAtomic(path: string, value: unknown): Promise
 
 /** Extract the OAuth error code from a token-endpoint 4xx body, tolerating the common shapes:
  * `{error: {code}}`, `{error: {error}}`, `{error: "code"}`, `{code}`. */
-function oauthErrorCode(json: unknown): string | undefined {
+export function oauthErrorCode(json: unknown): string | undefined {
   if (!json || typeof json !== "object") {
     return undefined;
   }
@@ -234,25 +234,22 @@ export function decodeKeychainJson(value: string): unknown | null {
   return null;
 }
 
-/** Decode a JWT's `exp` claim into epoch milliseconds, or null when not parseable. */
-export function decodeJwtExpMs(jwt: string | undefined): number | null {
-  if (!jwt) {
-    return null;
-  }
-  const parts = jwt.split(".");
-  const payloadPart = parts[1];
+/** Unverified metadata for expiry hints and display only. */
+export function decodeJwtPayload(jwt: string | undefined): Record<string, unknown> | null {
+  const payloadPart = jwt?.split(".")[1];
   if (!payloadPart) {
     return null;
   }
   try {
-    const base64 = payloadPart.replace(/-/gu, "+").replace(/_/gu, "/");
-    const payload = JSON.parse(Buffer.from(base64, "base64").toString("utf8")) as {
-      exp?: unknown;
-    };
-    return typeof payload.exp === "number" && Number.isFinite(payload.exp)
-      ? payload.exp * 1000
-      : null;
+    const payload = JSON.parse(Buffer.from(payloadPart, "base64url").toString("utf8"));
+    return payload && typeof payload === "object" && !Array.isArray(payload) ? payload : null;
   } catch {
     return null;
   }
+}
+
+/** Decode a JWT's `exp` claim into epoch milliseconds, or null when not parseable. */
+export function decodeJwtExpMs(jwt: string | undefined): number | null {
+  const exp = decodeJwtPayload(jwt)?.exp;
+  return typeof exp === "number" && Number.isFinite(exp) ? exp * 1000 : null;
 }

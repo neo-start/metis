@@ -23,6 +23,7 @@ import { PROVIDER_USAGE_PROVIDERS } from "@synara/shared/providerUsage";
 
 import { expandCodexHomePath } from "../codexHomePaths";
 import { ServerConfig } from "../config";
+import { ProviderHealth } from "../provider/Services/ProviderHealth";
 import { consumeCodexResetCredit } from "./codexResetCredits";
 import { buildProviderChildEnvironment, type ProviderChildKind } from "../providerChildEnvironment";
 import { ServerSettingsService } from "../serverSettings";
@@ -206,13 +207,17 @@ async function getProviderUsageSnapshot(
       (snapshotCacheGenerations.get(provider) ?? 0) === cacheGeneration
     ) {
       const current = snapshotCache.get(provider);
-      const hasFreshHealthySnapshot =
-        current?.credentialKey === credentialKey &&
-        snapshotCacheTtlMs(current.snapshot) === SNAPSHOT_CACHE_TTL_MS &&
-        ctx.nowMs - current.fetchedAtMs < SNAPSHOT_CACHE_TTL_MS;
-      const fetchedFailedSnapshot = (enriched.status ?? "ok") === "error";
-      if (fetchedFailedSnapshot && hasFreshHealthySnapshot && current) {
-        return current.snapshot;
+      // A billing rejection supersedes good quota immediately. A later transient
+      // failure cannot establish that this same account has renewed.
+      if (
+        enriched.status === "error" &&
+        !enriched.subscriptionInactive &&
+        current?.credentialKey === credentialKey
+      ) {
+        const fresh =
+          snapshotCacheTtlMs(current.snapshot) === SNAPSHOT_CACHE_TTL_MS &&
+          ctx.nowMs - current.fetchedAtMs < SNAPSHOT_CACHE_TTL_MS;
+        if (fresh || current.snapshot.subscriptionInactive) return current.snapshot;
       }
       snapshotCache.set(provider, {
         snapshot: enriched,
@@ -297,6 +302,16 @@ export const listProviderUsage = Effect.fn(function* (input: ServerListProviderU
     return [];
   }
 
+  const providers = input.provider ? [input.provider] : enabledProviders;
+  const health = yield* ProviderHealth;
+  const statuses = providers.includes("claudeAgent") ? yield* health.getStatuses : [];
+  const claudeLogin = statuses.find(
+    (status) =>
+      status.provider === "claudeAgent" &&
+      status.available &&
+      status.authStatus === "authenticated",
+  );
+
   return yield* Effect.tryPromise({
     try: () =>
       collectProviderUsageSnapshots(
@@ -304,6 +319,9 @@ export const listProviderUsage = Effect.fn(function* (input: ServerListProviderU
           ...buildContext(),
           homeDir: serverConfig.homeDir,
           claudeBinaryPath: settings.providers.claudeAgent.binaryPath,
+          ...(claudeLogin
+            ? { claudeLogin: { checkedAt: claudeLogin.checkedAt, authType: claudeLogin.authType } }
+            : {}),
           codexBinaryPath: settings.providers.codex.binaryPath,
           codexAccounts: {
             codex: settings.providers.codex,
@@ -313,11 +331,7 @@ export const listProviderUsage = Effect.fn(function* (input: ServerListProviderU
             codexQuinary: settings.providers.codexQuinary,
           },
         },
-        {
-          forceRefresh: input.forceRefresh === true,
-          ...(input.provider ? { provider: input.provider } : {}),
-          ...(!input.provider ? { providers: enabledProviders } : {}),
-        },
+        { forceRefresh: input.forceRefresh === true, providers },
       ),
     catch: () => [] as unknown as ServerListProviderUsageResult,
   });

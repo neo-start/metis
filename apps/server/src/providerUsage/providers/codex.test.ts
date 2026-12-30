@@ -65,11 +65,10 @@ function rateLimited(): Response {
   });
 }
 
-/** An unsigned JWT carrying only `exp`, enough for expiry-window checks. */
-function makeJwt(expMs: number): string {
+function makeJwt(expMs: number, claims: Record<string, unknown> = {}): string {
   const encode = (value: unknown): string =>
     Buffer.from(JSON.stringify(value)).toString("base64url");
-  return `${encode({ alg: "none" })}.${encode({ exp: Math.floor(expMs / 1000) })}.sig`;
+  return `${encode({ alg: "none" })}.${encode({ ...claims, exp: Math.floor(expMs / 1000) })}.sig`;
 }
 
 function makeCodexHome(auth: Record<string, unknown>) {
@@ -112,6 +111,80 @@ afterEach(() => {
 });
 
 describe("codexUsageFetcher", () => {
+  it.each([
+    ["free", NOW_MS - 1, "acct-a", true],
+    ["free", NOW_MS + 1, "acct-a", false],
+    ["free", undefined, "acct-a", false],
+    ["free", NOW_MS - 1, "acct-b", false],
+    ["free", NOW_MS - 1, undefined, false],
+    ["promax", NOW_MS - 1, "acct-a", false],
+  ] as const)(
+    "checks the live %s plan against the matching account's end date (%s, %s)",
+    async (plan, until, account, inactive) => {
+      const { codexHome } = makeCodexHome({
+        tokens: {
+          access_token: makeJwt(NOW_MS + 3_600_000),
+          account_id: account,
+          id_token: makeJwt(NOW_MS - 60_000, {
+            "https://api.openai.com/auth": {
+              chatgpt_account_id: "acct-a",
+              chatgpt_subscription_active_until: until && new Date(until).toISOString(),
+            },
+          }),
+        },
+      });
+      stubOutboundFetch(async () => jsonResponse({ ...USAGE_BODY, plan_type: plan }));
+      const snapshot = await codexSecondaryUsageFetcher.fetch({
+        ...makeCtx(codexHome),
+        codexHomePath: codexHome,
+      });
+      expect(snapshot).toMatchObject({ provider: "codexSecondary", status: "ok" });
+      expect(Boolean(snapshot.subscriptionInactive)).toBe(inactive);
+    },
+  );
+
+  it.each([
+    [402, {}],
+    [403, { error: { code: "payment_required" } }],
+    [200, { ...USAGE_BODY, subscription_status: "expired" }],
+    [200, { ...USAGE_BODY, billing_status: "past_due" }],
+  ] as const)(
+    "drops previous quota after a subscription rejection (%i, %j)",
+    async (status, body) => {
+      const { codexHome } = makeCodexHome({
+        tokens: { access_token: makeJwt(NOW_MS + 3_600_000), refresh_token: "unused" },
+      });
+      const fetchMock = vi
+        .fn<() => Promise<Response>>()
+        .mockResolvedValueOnce(jsonResponse(USAGE_BODY))
+        .mockResolvedValueOnce(jsonResponse(body, status))
+        .mockResolvedValueOnce(rateLimited());
+      stubOutboundFetch(fetchMock);
+      const ctx = makeCtx(codexHome);
+      expect((await codexUsageFetcher.fetch(ctx)).limits.length).toBeGreaterThan(0);
+      expect(await codexUsageFetcher.fetch(ctx)).toMatchObject({
+        subscriptionInactive: true,
+        limits: [],
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect((await codexUsageFetcher.fetch(ctx)).limits).toEqual([]);
+    },
+  );
+
+  it("keeps an exhausted window and a zero credit balance visible", async () => {
+    const { codexHome } = makeCodexHome({ tokens: { access_token: makeJwt(NOW_MS + 3_600_000) } });
+    stubOutboundFetch(async () =>
+      jsonResponse({
+        plan_type: "plus",
+        rate_limit: { allowed: false, limit_reached: true, primary_window: { used_percent: 100 } },
+        credits: { has_credits: false, balance: 0 },
+      }),
+    );
+    const snapshot = await codexUsageFetcher.fetch(makeCtx(codexHome));
+    expect(snapshot.subscriptionInactive).toBeUndefined();
+    expect(snapshot.limits[0]?.usedPercent).toBe(100);
+  });
+
   it("tries a still-valid keychain token when read-only refresh cannot rotate it", async () => {
     const codexHome = mkdtempSync(nodePath.join(os.tmpdir(), "synara-codex-keychain-"));
     tempDirs.push(codexHome);

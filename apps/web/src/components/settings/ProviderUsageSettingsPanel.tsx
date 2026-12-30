@@ -1,7 +1,7 @@
 // FILE: ProviderUsageSettingsPanel.tsx
 // Purpose: Settings → Usage panel. One card per supported provider showing live remaining
 // quota/credits with linear progress meters, the provider brand icon, and plan/status pills.
-// Usage is fetched read-only from each CLI's stored credentials by the server.
+// The server reads usage through the provider's CLI or its usage endpoint.
 
 import type { ServerProviderUsageSnapshot } from "@synara/contracts";
 import { PROVIDER_USAGE_PROVIDERS } from "@synara/shared/providerUsage";
@@ -36,7 +36,7 @@ export function ProviderUsageSettingsPanel() {
     snapshots: cards,
     threadRateLimits,
     codexHomePath,
-  } = useProviderUsageOverview();
+  } = useProviderUsageOverview("settings");
   const refreshMutation = useMutation({
     mutationFn: () => fetchAllProviderUsage({ forceRefresh: true }),
     onSuccess: (data) => {
@@ -87,10 +87,10 @@ export function ProviderUsageSettingsPanel() {
       )}
 
       <p className="px-2 text-ui-sm leading-relaxed text-muted-foreground">
-        Usage is read locally from each provider CLI&apos;s stored credentials and fetched directly
-        from the provider. The list follows whatever you are signed into; unsigned providers stay
-        visible until any account is connected, then drop away. Short-lived tokens are refreshed
-        through the provider&apos;s own CLI or official token endpoint.
+        Usage comes from each provider&apos;s CLI or usage endpoint. This list shows signed-in
+        accounts and hides past-due or expired Codex subscriptions. When no account is connected,
+        sign-in instructions appear here. Short-lived tokens are refreshed through the
+        provider&apos;s own CLI or official token endpoint.
       </p>
     </SettingsSectionShell>
   );

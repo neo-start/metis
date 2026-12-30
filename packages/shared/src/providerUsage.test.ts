@@ -84,4 +84,36 @@ describe("provider usage metadata", () => {
       "codex",
     ]);
   });
+
+  it("keeps only current accounts in the overview, in provider order", () => {
+    const snapshots = [
+      snapshot("pi", "unsupported"),
+      snapshot("claudeAgent", "ok"),
+      { ...snapshot("codexQuinary", "ok"), subscriptionInactive: true },
+      snapshot("codexQuaternary", "needs-auth"),
+      { ...snapshot("codexTertiary", "error"), subscriptionInactive: true },
+      snapshot("codexSecondary", "error"),
+      snapshot("codex", "ok"),
+    ];
+    expect(
+      selectVisibleProviderUsageSnapshots(snapshots, "overview").map((s) => s.provider),
+    ).toEqual(["codex", "codexSecondary", "claudeAgent", "pi"]);
+  });
+
+  it("does not bring back inactive or signed-out accounts in an empty overview", () => {
+    const snapshots = [
+      { ...snapshot("codex", "ok"), subscriptionInactive: true },
+      snapshot("codexSecondary", "needs-auth"),
+      snapshot("claudeAgent", "needs-auth"),
+    ];
+    expect(selectVisibleProviderUsageSnapshots(snapshots, "overview")).toEqual([]);
+    expect(selectVisibleProviderUsageSnapshots(snapshots, "settings")).toEqual(snapshots.slice(1));
+  });
+
+  it.each(["unsupported", "error"] as const)("keeps Claude visible when usage is %s", (status) => {
+    const claude = snapshot("claudeAgent", status);
+    expect(
+      selectVisibleProviderUsageSnapshots([snapshot("codex", "needs-auth"), claude], "overview"),
+    ).toEqual([claude]);
+  });
 });

@@ -1,4 +1,19 @@
 {
+  "providerUsageVisibility": {
+    "reviewedSynaraCommit": "ec3b1f6ef9c2f656f26dd9711339fe1265d8cb5c",
+    "reviewedT3Commit": "f5ef0ddb90a8c36584e181b1913e7b8a5df30ffc",
+    "sources": [
+      "packages/shared/src/providerUsage.ts",
+      "apps/server/src/providerUsage/providers/codex.ts",
+      "apps/server/src/providerUsage/providers/claude.ts",
+      "apps/server/src/provider/Layers/ProviderHealth.ts",
+      "apps/server/src/provider/Layers/ClaudeAdapter.ts",
+      "apps/server/src/provider/Layers/ClaudeProvider.ts",
+      "apps/server/src/provider/Layers/claudeUsageLimits.ts",
+      "apps/server/src/provider/Layers/codexUsageLimits.ts"
+    ],
+    "changes": "Reuse Synara's usage selectors, account probes and process launcher. Adapt the T3 Claude SDK usage read and scoped windows for confirmed logins without readable OAuth tokens. Check live Codex plan and account expiry evidence before hiding inactive subscriptions."
+  },
   "localTickets": {
     "reviewedSynaraCommit": "ec3b1f6ef9c2f656f26dd9711339fe1265d8cb5c",
     "reviewedT3Commit": "f5ef0ddb90a8c36584e181b1913e7b8a5df30ffc",

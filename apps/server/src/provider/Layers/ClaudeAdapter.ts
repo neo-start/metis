@@ -13,7 +13,7 @@ import { restoreClaudeImportedCopyDates } from "../claudeImportedCopyDates.ts";
  *
  * @module ClaudeAdapterLive
  */
-import { execProcessFile, spawnProcess } from "@synara/shared/processRuntime";
+import { execProcessFile } from "@synara/shared/processRuntime";
 import type {
   AgentInfo,
   CanUseTool,
@@ -129,7 +129,7 @@ import { settleConcurrentTeardowns } from "../settleConcurrentTeardowns.ts";
 import { stripDiagnosticImages } from "../stripDiagnosticImages.ts";
 import { ServerConfig } from "../../config.ts";
 import { buildFileAttachmentsPromptBlock } from "../attachmentProjection.ts";
-import { loadClaudeAgentSdk } from "../claudeAgentSdk.ts";
+import { loadClaudeAgentSdk, spawnOwnedClaudeCodeProcess } from "../claudeAgentSdk.ts";
 import { buildClaudeProcessEnv, withClaudeArtifactOptIn } from "../claudeProcessEnv.ts";
 import { ClaudeRequestUsage } from "../claudeRequestUsage.ts";
 import {
@@ -565,16 +565,6 @@ export type ClaudeOwnedProcess = ClaudeSpawnedProcess & ProcessExitHandle;
 
 interface ClaudeProcessOwner {
   process?: ClaudeOwnedProcess;
-}
-
-function spawnOwnedClaudeCodeProcess(options: ClaudeSpawnOptions): ClaudeOwnedProcess {
-  return spawnProcess(options.command, options.args, {
-    requireExecutable: true,
-    ...(options.cwd ? { cwd: options.cwd } : {}),
-    env: options.env,
-    signal: options.signal,
-    stdio: ["pipe", "pipe", "inherit"],
-  }) as unknown as ClaudeOwnedProcess;
 }
 
 async function readInstalledClaudeCliVersion(input: {

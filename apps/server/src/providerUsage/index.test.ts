@@ -4,12 +4,13 @@
 // so UI surfaces polling in parallel can't stampede the provider fetchers.
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Stream } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ServerProviderUsageSnapshot } from "@synara/contracts";
 
 import { ServerConfig } from "../config";
+import { ProviderHealth } from "../provider/Services/ProviderHealth";
 import { ServerSettingsService } from "../serverSettings";
 import {
   __resetProviderUsageCacheForTests,
@@ -215,6 +216,30 @@ describe("collectProviderUsageSnapshots caching", () => {
     expect(polled[0]?.source).toBe("auth-required");
   });
 
+  it("does not mask an inactive subscription with recently cached quota", async () => {
+    const inactive = {
+      ...okSnapshot(NOW_MS + 1_000),
+      status: "error" as const,
+      subscriptionInactive: true,
+    };
+    fetchMock
+      .mockResolvedValueOnce(okSnapshot(NOW_MS))
+      .mockResolvedValueOnce(inactive)
+      .mockResolvedValueOnce({ ...okSnapshot(NOW_MS + 90_000), status: "error" })
+      .mockResolvedValueOnce(okSnapshot(NOW_MS + 120_000, "renewed"));
+    await collectProviderUsageSnapshots(makeCtx(NOW_MS));
+    const refreshed = await collectProviderUsageSnapshots(makeCtx(NOW_MS + 1_000), {
+      forceRefresh: true,
+    });
+    expect(refreshed).toEqual([inactive]);
+    expect(await collectProviderUsageSnapshots(makeCtx(NOW_MS + 2_000))).toEqual([inactive]);
+    expect(await collectProviderUsageSnapshots(makeCtx(NOW_MS + 90_000))).toEqual([inactive]);
+    const renewed = await collectProviderUsageSnapshots(makeCtx(NOW_MS + 120_000), {
+      forceRefresh: true,
+    });
+    expect(renewed[0]?.source).toBe("renewed");
+  });
+
   it("expires a stale refresh instead of restoring the previous healthy cache entry", async () => {
     fetchMock
       .mockResolvedValueOnce(okSnapshot(NOW_MS, "healthy"))
@@ -259,6 +284,12 @@ describe("collectProviderUsageSnapshots caching", () => {
       NodeServices.layer,
       configLayer,
       ServerSettingsService.layerTest(),
+      Layer.succeed(ProviderHealth, {
+        getStatuses: Effect.die("Codex usage does not require a CLI status lookup"),
+        refresh: Effect.die("usage must not refresh all providers"),
+        streamChanges: Stream.empty,
+        updateProvider: () => Effect.die("unexpected provider update"),
+      }),
     );
 
     const result = await Effect.runPromise(

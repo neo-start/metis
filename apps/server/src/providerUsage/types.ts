@@ -6,7 +6,11 @@
 // a fetcher that redeems a refresh token itself must persist the rotated pair back to the
 // CLI's credential store, because providers rotate single-use refresh tokens.
 
-import type { ProviderKind, ServerProviderUsageSnapshot } from "@synara/contracts";
+import type {
+  ProviderKind,
+  ServerProviderStatus,
+  ServerProviderUsageSnapshot,
+} from "@synara/contracts";
 
 export interface ProviderUsageContext {
   /** Resolved user home directory (ServerConfig.homeDir). */
@@ -19,6 +23,8 @@ export interface ProviderUsageContext {
   readonly nowMs: number;
   /** Claude CLI binary (settings.providers.claudeAgent.binaryPath); defaults to "claude". */
   readonly claudeBinaryPath?: string;
+  /** Latest confirmed CLI login, including when OAuth tokens are private to Claude Code. */
+  readonly claudeLogin?: Pick<ServerProviderStatus, "checkedAt" | "authType">;
   /** Codex CLI binary (settings.providers.codex.binaryPath); defaults to "codex". */
   readonly codexBinaryPath?: string;
   /**

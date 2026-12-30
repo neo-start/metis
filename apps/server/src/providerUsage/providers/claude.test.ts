@@ -10,6 +10,7 @@ import nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { outboundHttp } from "@synara/shared/outboundHttp";
+import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import {
   __resetClaudeUsageRateLimitState,
   __setClaudeAuthNudgeDepsForTests,
@@ -19,6 +20,9 @@ import {
 const { readKeychainPasswordMock } = vi.hoisted(() => ({
   readKeychainPasswordMock: vi.fn(),
 }));
+
+const sdkQuery = vi.hoisted(() => vi.fn());
+vi.mock("@anthropic-ai/claude-agent-sdk", () => ({ query: sdkQuery }));
 
 vi.mock("../credentials", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../credentials")>()),
@@ -102,6 +106,7 @@ function stubAuthNudge(
 }
 
 beforeEach(() => {
+  sdkQuery.mockReset();
   __resetClaudeUsageRateLimitState();
   readKeychainPasswordMock.mockReset();
   readKeychainPasswordMock.mockResolvedValue(null);
@@ -119,6 +124,110 @@ afterEach(() => {
 });
 
 describe("claudeUsageFetcher", () => {
+  const login = { checkedAt: new Date(NOW_MS).toISOString(), authType: "team" };
+
+  it("reads an authenticated CLI's usage without sending a prompt or needing its tokens", async () => {
+    const { homeDir } = makeClaudeHome({});
+    const close = vi.fn();
+    const usage = vi.fn().mockResolvedValue({
+      subscription_type: "team",
+      rate_limits_available: true,
+      rate_limits: {
+        five_hour: { utilization: 0 },
+        seven_day: { utilization: 3 },
+        model_scoped: [{ display_name: "Fable", utilization: 5 }],
+        seven_day_fable: { utilization: 9 },
+      },
+    });
+    sdkQuery.mockReturnValue({
+      initializationResult: async () => ({ account: { subscriptionType: "team" } }),
+      usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: usage,
+      close,
+    });
+    const ctx = {
+      homeDir,
+      env: {},
+      platform: "darwin" as const,
+      nowMs: NOW_MS,
+      claudeBinaryPath: "/custom/bin/claude",
+      claudeLogin: login,
+    };
+    const snapshot = await claudeUsageFetcher.fetch(ctx);
+    expect(snapshot).toMatchObject({
+      status: "ok",
+      planName: "Team",
+      limits: [
+        { window: "5h", usedPercent: 0 },
+        { window: "Weekly", usedPercent: 3 },
+        { window: "Fable", usedPercent: 5 },
+      ],
+    });
+    const { options, prompt } = sdkQuery.mock.calls[0]![0] as {
+      options: Options;
+      prompt: AsyncIterable<unknown>;
+    };
+    expect(options).toMatchObject({
+      pathToClaudeCodeExecutable: ctx.claudeBinaryPath,
+      cwd: homeDir,
+      persistSession: false,
+      tools: [],
+      strictMcpConfig: true,
+      settings: { disableAllHooks: true },
+    });
+    expect(options.abortController?.signal.aborted).toBe(true);
+    expect(await prompt[Symbol.asyncIterator]().next()).toMatchObject({ done: true });
+    expect(close).toHaveBeenCalledOnce();
+    expect(usage).toHaveBeenCalledOnce();
+  });
+
+  it("does not probe an unsigned CLI or share its cache entry with a later login", async () => {
+    const { homeDir } = makeClaudeHome({});
+    const ctx = { homeDir, env: {}, platform: "linux" as const, nowMs: NOW_MS };
+    expect((await claudeUsageFetcher.fetch(ctx)).status).toBe("needs-auth");
+    const signedIn = { ...ctx, claudeLogin: login };
+    expect(await claudeUsageFetcher.cacheKey!(ctx)).not.toBe(
+      await claudeUsageFetcher.cacheKey!(signedIn),
+    );
+    const apiKey = await claudeUsageFetcher.fetch({
+      ...ctx,
+      claudeLogin: { ...login, authType: "apiKey" },
+    });
+    expect(apiKey.status).toBe("unsupported");
+    expect(sdkQuery).not.toHaveBeenCalled();
+  });
+
+  it("does not count expired inference-only credentials as a login", async () => {
+    const { homeDir } = makeClaudeHome({
+      accessToken: "expired",
+      expiresAt: NOW_MS - 1,
+      scopes: ["user:inference"],
+    });
+    const ctx = { homeDir, env: {}, platform: "linux" as const, nowMs: NOW_MS };
+    expect((await claudeUsageFetcher.fetch(ctx)).status).toBe("needs-auth");
+    expect(sdkQuery).not.toHaveBeenCalled();
+  });
+
+  it("keeps confirmed CLI logins distinct from failed usage reads and closes the probe", async () => {
+    const { homeDir } = makeClaudeHome({});
+    const close = vi.fn();
+    sdkQuery.mockReturnValue({
+      initializationResult: async () => ({}),
+      usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () => {
+        throw new Error("Unavailable");
+      },
+      close,
+    });
+    const snapshot = await claudeUsageFetcher.fetch({
+      homeDir,
+      env: {},
+      platform: "linux",
+      nowMs: NOW_MS,
+      claudeLogin: login,
+    });
+    expect(snapshot).toMatchObject({ status: "error", limits: [] });
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it("prefers the current macOS account before the service-only keychain fallback", async () => {
     const homeDir = mkdtempSync(nodePath.join(os.tmpdir(), "synara-claude-keychain-"));
     tempDirs.push(homeDir);

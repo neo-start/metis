@@ -124,7 +124,19 @@ export async function reconcileServerProviderStatuses(
     readonly loadConfig?: () => Promise<ServerConfig>;
   },
 ): Promise<void> {
+  const previous = queryClient.getQueryData<ServerConfig>(serverQueryKeys.config())?.providers;
   recordProviderStatusSnapshot(queryClient, providers);
+
+  // Pick up a CLI sign-in or sign-out without waiting for the next usage poll.
+  if (
+    previous &&
+    providers.some((next) => {
+      const prior = previous.find((entry) => entry.provider === next.provider);
+      return (prior?.authStatus === "authenticated") !== (next.authStatus === "authenticated");
+    })
+  ) {
+    void queryClient.invalidateQueries({ queryKey: serverQueryKeys.allProviderUsage() });
+  }
 
   let applied = false;
   queryClient.setQueryData<ServerConfig>(serverQueryKeys.config(), (current) => {

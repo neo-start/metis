@@ -147,9 +147,7 @@ function SidebarProviderUsageRow({
 
 export function SidebarProviderUsage() {
   const { usageQuery, snapshots, threadRateLimits, codexHomePath } = useProviderUsageOverview();
-  // Show every visible provider (including error / unsupported status) so the
-  // user always sees Claude, Pi, etc. at a glance.  Rows with no rate-limit
-  // data render a neutral placeholder ("未知") instead of hiding entirely.
+  // Connected accounts without quota data keep their neutral placeholder.
   // Keep the entry reachable before the first response and when usage is
   // unavailable. Missing quota data does not mean the providers were removed.
   if (snapshots.length === 0) {

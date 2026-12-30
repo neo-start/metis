@@ -47,18 +47,19 @@ export function providerUsageNeedsAuthDetail(provider: string | null | undefined
 }
 
 /**
- * Settings shows every usage-capable provider when none are signed in, so the
- * panel can still explain how to connect. Once any provider has credentials,
- * only those connected snapshots stay visible.
+ * Settings keeps sign-in instructions reachable when nothing is connected.
+ * The sidebar and home only show connected accounts with an active subscription
+ * or a usage source that does not require a subscription.
  */
 export function selectVisibleProviderUsageSnapshots(
   snapshots: ReadonlyArray<ServerProviderUsageSnapshot>,
+  surface: "settings" | "overview" = "settings",
 ): ReadonlyArray<ServerProviderUsageSnapshot> {
   const byProvider = new Map(snapshots.map((snapshot) => [snapshot.provider, snapshot]));
   const ordered = PROVIDER_USAGE_PROVIDERS.flatMap((provider) => {
     const snapshot = byProvider.get(provider);
-    return snapshot ? [snapshot] : [];
+    return snapshot && !snapshot.subscriptionInactive ? [snapshot] : [];
   });
-  const connected = ordered.filter((snapshot) => (snapshot.status ?? "ok") !== "needs-auth");
-  return connected.length > 0 ? connected : ordered;
+  const connected = ordered.filter((snapshot) => snapshot.status !== "needs-auth");
+  return surface === "settings" && connected.length === 0 ? ordered : connected;
 }

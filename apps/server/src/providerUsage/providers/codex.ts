@@ -20,14 +20,22 @@ import { fetchCodexResetCredits } from "../codexResetCredits";
 import {
   credentialFingerprint,
   decodeJwtExpMs,
+  decodeJwtPayload,
   decodeKeychainJson,
+  oauthErrorCode,
   readJsonFile,
   readKeychainPassword,
   refreshOAuthAccessToken,
   writeJsonFileAtomic,
   type OAuthRefreshResult,
 } from "../credentials";
-import { fetchJson, isAuthFailureStatus, isRateLimitStatus, parseRetryAfterMs } from "../http";
+import {
+  fetchJson,
+  isAuthFailureStatus,
+  isRateLimitStatus,
+  parseRetryAfterMs,
+  type FetchJsonResult,
+} from "../http";
 import {
   asFiniteNumber,
   asRecord,
@@ -422,6 +430,32 @@ function fetchCodexUsage(state: CodexOAuthState) {
   });
 }
 
+function hasInactiveSubscription(result: FetchJsonResult): boolean {
+  const body = asRecord(result.json);
+  const code = oauthErrorCode(body);
+  return (
+    result.status === 402 ||
+    code === "payment_required" ||
+    code === "subscription_expired" ||
+    [body?.billing_status, body?.subscription_status].some(
+      (status) => status === "past_due" || status === "unpaid" || status === "expired",
+    )
+  );
+}
+
+// The ID token can predate several renewals. An old end date is meaningful only when
+// the current usage response for this account also confirms a downgrade to Free.
+function hasExpiredCodexPlan(state: CodexOAuthState, json: unknown, nowMs: number): boolean {
+  const body = asRecord(json);
+  if (asString(body?.plan_type)?.toLowerCase() !== "free") return false;
+  const idToken = asString(asRecord(state.record.tokens)?.id_token);
+  const claims = asRecord(decodeJwtPayload(idToken)?.["https://api.openai.com/auth"]);
+  const accountId = asString(body?.account_id) ?? state.accountId;
+  if (!accountId || claims?.chatgpt_account_id !== accountId) return false;
+  const until = asString(claims.chatgpt_subscription_active_until);
+  return until !== undefined && Date.parse(until) <= nowMs;
+}
+
 // --- Rate-limit resilience ------------------------------------------------------------------------
 // Both Codex accounts poll the same ChatGPT endpoint, so one 429 would otherwise blank every Codex
 // row while Claude keeps its last values. Mirror Claude: remember the last clean fetch per account
@@ -497,6 +531,7 @@ export const codexUsageFetcher: ProviderUsageFetcher = {
     if (codexAuthNeedsRefresh(state, ctx.nowMs)) {
       const outcome = await refreshCodexAuth(ctx, state, { allowRedeem });
       if (outcome.kind === "needs-auth") {
+        codexRateLimit.forget(rateLimitKey);
         return needsAuthSnapshot("codex", ctx.nowMs, SOURCE);
       }
       if (outcome.kind === "updated") {
@@ -507,7 +542,7 @@ export const codexUsageFetcher: ProviderUsageFetcher = {
 
     try {
       let result = await fetchCodexUsage(state);
-      if (isAuthFailureStatus(result.status)) {
+      if (isAuthFailureStatus(result.status) && !hasInactiveSubscription(result)) {
         // The stored expiry can lag reality (revocation, clock skew): refresh/re-read and retry
         // once with a genuinely different token.
         const outcome = await refreshCodexAuth(ctx, state, { allowRedeem });
@@ -516,8 +551,16 @@ export const codexUsageFetcher: ProviderUsageFetcher = {
           result = await fetchCodexUsage(state);
         }
       }
+      if (hasInactiveSubscription(result)) {
+        codexRateLimit.forget(rateLimitKey);
+        return {
+          ...errorSnapshot("codex", ctx.nowMs, SOURCE, "Codex subscription is inactive."),
+          subscriptionInactive: true,
+        };
+      }
       if (isAuthFailureStatus(result.status)) {
         log.warn("codex usage request unauthorized after refresh", { status: result.status });
+        codexRateLimit.forget(rateLimitKey);
         return needsAuthSnapshot("codex", ctx.nowMs, SOURCE);
       }
       if (isRateLimitStatus(result.status)) {
@@ -542,6 +585,11 @@ export const codexUsageFetcher: ProviderUsageFetcher = {
         headers: Object.fromEntries(result.headers),
         nowMs: ctx.nowMs,
       });
+      if (hasExpiredCodexPlan(state, result.json, ctx.nowMs)) {
+        const inactive = { ...snapshot, subscriptionInactive: true };
+        codexRateLimit.rememberLastGood(rateLimitKey, inactive, ctx.nowMs);
+        return inactive;
+      }
       // Banked resets live behind `codex app-server`, not wham/usage. The probe rides the
       // same snapshot cache TTL, never throws, and resolves to "not reported" when absent.
       const resetCredits = await fetchCodexResetCredits({

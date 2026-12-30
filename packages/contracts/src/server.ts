@@ -254,6 +254,8 @@ export const ServerProviderUsageSnapshot = Schema.Struct({
   source: TrimmedNonEmptyString,
   status: Schema.optional(ProviderUsageStatus),
   planName: Schema.optional(TrimmedNonEmptyString),
+  // A lapsed subscription may still return a usable free quota. This only affects display.
+  subscriptionInactive: Schema.optional(Schema.Boolean),
   detail: Schema.optional(TrimmedNonEmptyString),
   resetCredits: Schema.optional(ServerCodexResetCredits),
   // True when this is a re-served last-good snapshot (e.g. the provider is rate-limiting live

@@ -90,6 +90,22 @@ provider feature is supported through Synara.
 5. **Start a small test task.** Use a harmless objective in a test repository before relying on a
    newly configured provider for important work.
 
+## Account visibility in usage
+
+The sidebar and workbench home show connected accounts. Settings → Usage also shows
+sign-in instructions when no accounts are connected.
+
+For Codex, Metis hides an account when the provider reports a payment problem or expired
+subscription, or when the live plan is Free and the same account's recorded subscription
+end date has passed. A current paid plan takes precedence over an old end date. A Free
+plan alone, a zero credit balance, an exhausted window or a temporary rate limit keeps the
+account visible. The provider configuration and existing chats stay intact.
+
+When Claude Code confirms a login but keeps its credentials private, Metis requests the
+plan limits from the installed Claude Code runtime through the Agent SDK. This read sends
+no prompt and saves no conversation. If the runtime cannot report limits, the signed-in
+account stays visible with an unknown quota.
+
 ## Models and effort options
 
 Providers expose different selection models:

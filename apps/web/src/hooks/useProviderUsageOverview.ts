@@ -12,7 +12,7 @@ import { serverAllProviderUsageQueryOptions } from "~/lib/serverReactQuery";
 import { useStore } from "~/store";
 import { createAllThreadsSelector } from "~/storeSelectors";
 
-export function useProviderUsageOverview() {
+export function useProviderUsageOverview(surface: "overview" | "settings" = "overview") {
   const { settings } = useAppSettings();
   const codexHomePath = settings.codexHomePath || null;
   const threads = useStore(useMemo(() => createAllThreadsSelector(), []));
@@ -21,6 +21,6 @@ export function useProviderUsageOverview() {
   const usageQuery = useQuery(serverAllProviderUsageQueryOptions());
   // Use the live payload only. Inventing error placeholders for omitted providers
   // would count as "connected" and hide unsigned cards.
-  const snapshots = selectVisibleProviderUsageSnapshots(usageQuery.data ?? []);
+  const snapshots = selectVisibleProviderUsageSnapshots(usageQuery.data ?? [], surface);
   return { usageQuery, snapshots, threadRateLimits, codexHomePath };
 }

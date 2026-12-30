@@ -19,6 +19,14 @@ The Metis desktop shared-service attachment reuses the existing Synara Electron 
 
 The Workbench overview supplies the shared sorter with its latest execution/activity timestamp, and uses the original search highlighter for titles. Source checkouts under .upstream are references only and are not bundled.
 
+The provider usage overview extends Synara's `packages/shared/src/providerUsage.ts` and
+`apps/server/src/providerUsage/providers/{codex,claude}.ts` at
+`ec3b1f6ef9c2f656f26dd9711339fe1265d8cb5c`. Claude Code usage reuses the SDK probe
+from Synara's `apps/server/src/provider/Layers/ProviderHealth.ts`. The SDK usage read
+and scoped windows follow T3 Code's `apps/server/src/provider/Layers/ClaudeProvider.ts`
+and `claudeUsageLimits.ts` at `f5ef0ddb90a8c36584e181b1913e7b8a5df30ffc`, adapted
+to the existing Metis usage snapshots and login checks.
+
 ## Agent Orchestrator design reference
 
 The delivery summary, automatic PR/CI feedback and persistent provider host changes were informed by [Agent Orchestrator](https://github.com/OrchestratorInc/agent-orchestrator), commit `e06b1a824e64ab882c041da4d58ec7c0c24cc188` (Apache-2.0). References: `backend/pkg/contract/kanban.go`, `backend/internal/lifecycle/reactions.go`, and `backend/internal/adapters/chatdriver/persistenthost`. No Go source was copied. The implementation extends the existing Synara Kanban components, GitHub/PullRequest services, orchestration receipts, `CodexAppServerManager`, event journal and shared process/JSONL boundaries. T3's provider lifecycle was reviewed at the commit above; its incompatible runtime was not transplanted. File-level provenance and adaptations are recorded in `docs/workbench/upstream.json`.
